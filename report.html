@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- Copyright (c) 2026 Garage Pro. All rights reserved. No copying, modification, distribution or reuse without written permission. -->
 <html lang="en">
 <head>
 <meta charset="utf-8" />
@@ -56,4 +57,5 @@ else db.collection('users').doc(W).collection('vehicle_reports').doc(T).get().th
   h+='<div class="card muted" style="font-size:13px">This report lists work recorded by '+esc(w.name||'this workshop')+' in its own job cards. It does not cover work done elsewhere and is not an inspection certificate, valuation or warranty. The owner’s personal details are not included.</div><button class="btn noprint" onclick="print()">Save as PDF / print</button>';
   root.innerHTML=h;
 }).catch(()=>{root.innerHTML='<div class="card"><h1>Could not open this report</h1><p class="muted">Check your connection and try again.</p></div>';});
-</script></body></html>
+</script><div style="text-align:center;font-size:11.5px;opacity:.6;padding:16px">&copy; 2026 Garage Pro. All rights reserved.</div>
+</body></html>

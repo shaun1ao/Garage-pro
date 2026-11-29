@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 Garage Pro. All rights reserved. No copying, modification, distribution or reuse without written permission. */
 /* Garage Pro — camera scanner for VINs.
  *
  *  GPScan.scanVin()      → Promise<{ vin, how: 'barcode'|'text', verified: bool } | null>

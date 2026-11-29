@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 Garage Pro. All rights reserved. No copying, modification, distribution or reuse without written permission. */
 /*!
  * Garage Pro — loading spinner on any button that has to wait.
  * Click a button whose action is asynchronous (saving, sending, signing in, publishing…) and the button turns

@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 Garage Pro. All rights reserved. No copying, modification, distribution or reuse without written permission. */
 /* Garage Pro — cookie & privacy choices (no dependencies).
    • Only strictly necessary storage is used until the visitor says yes. Analytics is OFF by default.
    • "Reject" and "Accept" are the same size and colour; nothing is pre-ticked; choosing is never required to use the site.
