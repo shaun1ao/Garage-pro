@@ -58,6 +58,13 @@
   .summary-pill{display:inline-block;padding:4px 11px;border-radius:100px;font-size:12px;font-weight:700;margin:3px}
   .lb{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;place-items:center;z-index:50;padding:20px}
   .lb img{max-width:100%;max-height:100%;border-radius:10px}
+  .sign{display:none;background:var(--bg2);border:1px solid var(--brd);border-radius:12px;padding:14px;margin:0 0 14px}
+  .sign h2{margin:0 0 4px;font-size:15px} .sign p{margin:0 0 10px;font-size:12.5px;color:var(--dim);line-height:1.5}
+  .sign canvas{display:block;width:100%;aspect-ratio:3/1;background:#fff;border-radius:9px;touch-action:none;cursor:crosshair}
+  .sign .row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px}
+  .sign .clear{background:transparent;border:1px solid var(--brd);color:var(--dim);border-radius:8px;padding:7px 14px;font:inherit;font-size:12.5px;cursor:pointer}
+  .sign label{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.5;margin-top:12px;cursor:pointer}
+  .sign input[type=checkbox]{width:20px;height:20px;flex:none;margin-top:1px}
 </style>
 <meta name="robots" content="noindex,nofollow" />
 <link href="fonts/fonts.css" rel="stylesheet">
@@ -283,10 +290,35 @@ function render(){
 
     <textarea class="note" id="note" placeholder="Anything you'd like to tell the workshop? (optional)"></textarea>
 
+    <div class="sign" id="signBox">
+      <h2>Sign to confirm your approval</h2>
+      <p>Draw your signature in the white box with your finger or mouse. Nothing is approved until you sign, tick the box and press the button.</p>
+      <canvas id="signPad" width="600" height="200" aria-label="Signature box"></canvas>
+      <div class="row"><span class="sub" id="signState">Not signed yet</span><button type="button" class="clear" onclick="signClear()">Clear</button></div>
+      <label><input type="checkbox" id="signAgree" onchange="refresh()"> <span>I approve the work marked <b>Approve</b> and authorise the workshop to carry it out.</span></label>
+    </div>
+
     <button class="submit" id="submitBtn" disabled onclick="submit()">Submit my decision</button>
     <div class="hint" id="hint">Please choose Approve or Reject for every item above.</div>
   `;
+  signInit();
   refresh();
+}
+
+// ── signature pad (required whenever something is being approved) ──
+let signLen = 0;
+const signed = () => signLen >= 120;          // a tap or a stray dot is not a signature
+function signInit(){
+  const c = document.getElementById('signPad'); if (!c) return;
+  const x = c.getContext('2d');
+  const white = () => { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); };
+  white(); signLen = 0;
+  let last = null;
+  const at = e => { const r = c.getBoundingClientRect(); return { x: (e.clientX - r.left) * c.width / r.width, y: (e.clientY - r.top) * c.height / r.height }; };
+  c.onpointerdown = e => { e.preventDefault(); try { c.setPointerCapture(e.pointerId); } catch (_) {} last = at(e); };
+  c.onpointermove = e => { if (!last) return; e.preventDefault(); const p = at(e); x.strokeStyle = '#111'; x.lineWidth = 3.5; x.lineCap = 'round'; x.lineJoin = 'round'; x.beginPath(); x.moveTo(last.x, last.y); x.lineTo(p.x, p.y); x.stroke(); signLen += Math.hypot(p.x - last.x, p.y - last.y); last = p; };
+  c.onpointerup = c.onpointercancel = () => { if (!last) return; last = null; refresh(); };
+  window.signClear = () => { white(); signLen = 0; const a = document.getElementById('signAgree'); if (a) a.checked = false; refresh(); };
 }
 
 window.zoom = function(src){ document.getElementById('lbImg').src = src; document.getElementById('lightbox').style.display = 'grid'; };
@@ -381,17 +413,26 @@ function refresh(){
   if (!btn) return;
   const total = askableCount();
   const all = decidedCount() === total && total > 0;
-  btn.disabled = !all;
+  const approving = Object.values(decisions).filter(v=>v==='approved').length > 0;
+  const box = document.getElementById('signBox');
+  if (box) box.style.display = (all && approving) ? 'block' : 'none';
+  const st = document.getElementById('signState'); if (st) st.textContent = signed() ? 'Signed ✓' : 'Not signed yet';
+  const agreed = !!(document.getElementById('signAgree') || {}).checked;
+  btn.disabled = !all || (approving && !(signed() && agreed));
   if (!all){ hint.textContent = `Choose Approve or Reject for every item (${decidedCount()}/${total} done).`; return; }
   const app = Object.values(decisions).filter(v=>v==='approved').length;
   const rej = total - app;
   const totalApp = app + lockedApprovedCount();   // include items approved in an earlier round
   btn.textContent = totalApp === 0 ? 'Submit — reject all work' : (rej === 0 ? 'Approve all & submit' : `Submit — approve ${app}, reject ${rej}`);
   hint.textContent = totalApp === 0 ? 'You are rejecting the whole estimate.' : (rej ? 'Only the approved items will be carried out.' : 'All work approved.');
+  if (approving && !signed()) hint.textContent = 'Please sign in the box to confirm your approval.';
+  else if (approving && !agreed) hint.textContent = 'Please tick the box to confirm.';
 }
 
 window.submit = async function(){
   const btn = document.getElementById('submitBtn');
+  const approvingNow = Object.values(decisions).includes('approved');
+  if (approvingNow && !(signed() && document.getElementById('signAgree').checked)) { refresh(); return; }
   btn.disabled = true; btn.textContent = 'Submitting…';
   const app = Object.values(decisions).filter(v=>v==='approved').length;
   const rej = askableCount() - app;
@@ -399,6 +440,7 @@ window.submit = async function(){
   const status = totalApp === 0 ? 'rejected' : (rej === 0 ? 'approved' : 'partial');
   try {
     await docRef.update({
+      ...(approvingNow ? { signature: document.getElementById('signPad').toDataURL('image/png') } : {}),
       decisions,
       status,
       customer_note: (document.getElementById('note').value || '').slice(0, 500),
