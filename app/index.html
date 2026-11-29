@@ -14961,7 +14961,7 @@ async function renderSettings(force = false) {
     <div style="display:grid;gap:18px">
 
       <!-- Branding (used on invoices, receipts, customer-facing pages) -->
-      <div class="card" style="padding:18px">
+      <div class="card" data-cat="profile" style="padding:18px">
         <h3 style="margin:0 0 6px">Branding</h3>
         <div style="color:var(--faint);font-size:13px;margin-bottom:14px">Your workshop name &amp; address show on the top-left of every invoice. The logo shows on the top-right. PNG / JPG / SVG — max ~2&nbsp;MB, automatically resized to 400&nbsp;px.</div>
         <div style="display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap">
@@ -14984,7 +14984,7 @@ async function renderSettings(force = false) {
       </div>
 
       <!-- Workshop info -->
-      <div class="card" style="padding:18px">
+      <div class="card" data-cat="profile" style="padding:18px">
         <h3 style="margin:0 0 6px">Workshop info</h3>
         <div style="color:var(--faint);font-size:13px;margin-bottom:14px">Prints on the top-left of every invoice — name (bold heading), then address, then contact email.</div>
         <div class="f-row">
@@ -15073,7 +15073,7 @@ async function renderSettings(force = false) {
            add their own (Detailing, EV service, Performance tuning, …)
            and remove any they don't run. Cannot be left empty.
            ────────────────────────────────────────────────────────────── -->
-      <div class="card" style="padding:18px">
+      <div class="card" data-cat="manage" style="padding:18px">
         <h3 style="margin:0 0 6px">Departments</h3>
         <div style="color:var(--faint);font-size:13px;margin-bottom:14px">Shown in the Department dropdown on bookings and job cards. Defaults are <b>Mechanical</b>, <b>Bodyshop</b>, and <b>Both</b> — add your own (Detailing, EV service, etc.) or remove ones you don't run.</div>
         <div id="sf-dept-list" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
@@ -15094,7 +15094,7 @@ async function renderSettings(force = false) {
            Department → Minor/Major Service, Body Shop → Dent Repair/Paint).
            Pick a department, then add/remove its types.
            ────────────────────────────────────────────────────────────── -->
-      <div class="card" style="padding:18px">
+      <div class="card" data-cat="manage" style="padding:18px">
         <h3 style="margin:0 0 6px">Service types</h3>
         <div style="color:var(--faint);font-size:13px;margin-bottom:14px">Each department has its own list of service types, shown in the Service type dropdown on appointments. A department with no custom list yet falls back to a generic default set.</div>
         <div class="f-grp" style="margin-bottom:12px">
@@ -15116,7 +15116,7 @@ async function renderSettings(force = false) {
            their Service Advisor on (separate from the overall workshop
            rating). Shown on the customer-facing feedback.html form.
            ────────────────────────────────────────────────────────────── -->
-      <div class="card" style="padding:18px">
+      <div class="card" data-cat="manage" style="padding:18px">
         <h3 style="margin:0 0 6px">Feedback criteria</h3>
         <div style="color:var(--faint);font-size:13px;margin-bottom:14px">When a customer leaves feedback, they rate their Service Advisor 1–5 stars on each of these — separate from the overall workshop rating. Changing this list only affects feedback links sent after the change.</div>
         <div id="sf-fbcrit-list" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px"></div>
@@ -15128,7 +15128,7 @@ async function renderSettings(force = false) {
       </div>
 
       <!-- Role permissions -->
-      <div class="card" style="padding:18px">
+      <div class="card" data-cat="team" style="padding:18px">
         <h3 style="margin:0 0 6px">Role permissions</h3>
         <div style="color:var(--faint);font-size:13px;margin-bottom:14px">Tick which tabs each role can see in the sidebar. Owner is fixed and always sees everything. Workers see only their own timesheets and parts requests regardless of these toggles.</div>
         <div style="overflow:auto"><table class="list-tbl" style="min-width:780px">
@@ -15154,7 +15154,7 @@ async function renderSettings(force = false) {
            which tabs are visible. A new custom role appears here too, right
            after you add it above, so you pick its dashboard content in the
            same place you gave it tab access. -->
-      <div class="card" style="padding:18px">
+      <div class="card" data-cat="team" style="padding:18px">
         <h3 style="margin:0 0 6px">Dashboard widgets</h3>
         <div style="color:var(--faint);font-size:13px;margin-bottom:14px">Tick which widgets each role sees on their Dashboard tab — so a receptionist or parts-department worker never sees shop revenue/GST figures unless you explicitly give them access. Widgets marked <span style="color:var(--acc2);font-weight:700">$</span> carry pricing/revenue data. Owner is fixed and always sees every widget.</div>
         <div style="overflow:auto"><table class="list-tbl" style="min-width:780px">
@@ -15174,7 +15174,7 @@ async function renderSettings(force = false) {
       </div>
 
       <!-- Worker PIN reset (admin tool) -->
-      <div class="card" style="padding:18px">
+      <div class="card" data-cat="team" style="padding:18px">
         <h3 style="margin:0 0 6px">Worker access</h3>
         <div style="color:var(--faint);font-size:13px;margin-bottom:14px">Manage workers and their roles from the <b>Workers</b> tab. Their role here drives sidebar access.</div>
         <button class="refresh-btn" onclick="switchTab('workers')">Open Workers tab →</button>
@@ -15184,7 +15184,7 @@ async function renderSettings(force = false) {
            session so a device signed in with the credential can't read, change
            or revoke that credential. -->
       ${isStaffSession ? '' : `
-      <div class="card" style="padding:18px">
+      <div class="card" data-cat="team" style="padding:18px">
         <h3 style="margin:0 0 6px">Staff login (shop-floor devices)</h3>
         <div style="color:var(--faint);font-size:13px;margin-bottom:14px">
           One shared username and password that gets a workshop tablet or phone into Garage Pro <b>without your own email and password</b>. Workers then sign in individually with their own username and PIN, exactly as they do now.
@@ -15219,7 +15219,7 @@ async function renderSettings(force = false) {
            never sees this, even on a chain plan, since a branch can't spin up
            sub-branches of its own; only the HQ/chain owner account can. -->
       ${sub.isChain && !userProfile?.chain_parent_uid ? `
-      <div class="card" style="padding:18px">
+      <div class="card" data-cat="team" style="padding:18px">
         <h3 style="margin:0 0 6px">Branches</h3>
         <div style="color:var(--faint);font-size:13px;margin-bottom:14px">
           Your <b>${escapeHtml(sub.planName)}</b> plan supports up to <b>${sub.maxBranches}</b> branch workshop${sub.maxBranches === 1 ? '' : 'es'}. Each branch is its own separate login with its own floor — this workshop's Reports tab rolls their numbers up for you.
@@ -15250,7 +15250,7 @@ async function renderSettings(force = false) {
       </div>` : ''}
 
       <!-- Workflow extras — SLA alerts, closing summary, pickup OTP -->
-      <div class="card" style="padding:18px">
+      <div class="card" data-cat="manage" style="padding:18px">
         <h3 style="margin:0 0 6px">Workflow extras</h3>
         <div style="color:var(--faint);font-size:13px;margin-bottom:14px">Optional automations. Changes save instantly.</div>
 
@@ -15327,7 +15327,7 @@ async function renderSettings(force = false) {
            its own name as the sender and its own "Contact email" (above) as
            the reply-to, so customer replies land with the workshop.
            ──────────────────────────────────────────────────────────────── -->
-      <div class="card" style="padding:18px">
+      <div class="card" data-cat="comms" style="padding:18px">
         <h3 style="margin:0 0 6px">Customer email notifications</h3>
         <div style="color:var(--faint);font-size:13px;margin-bottom:14px;line-height:1.55">Send branded emails to customers when bookings, jobs, and invoices change state. Sending is fully managed by Garage Pro — no setup, no API keys, nothing to deploy.</div>
 
@@ -15429,7 +15429,7 @@ async function renderSettings(force = false) {
            on its own), so this shows a "Send WhatsApp update" prompt banner
            to staff instead, only for customers who said they prefer
            WhatsApp on their appointment/customer record. ──────────────── -->
-      <div class="card" style="padding:18px">
+      <div class="card" data-cat="comms" style="padding:18px">
         <h3 style="margin:0 0 6px">Customer WhatsApp updates</h3>
         <div style="color:var(--faint);font-size:13px;margin-bottom:14px;line-height:1.55">When a booking or job changes status, staff get a one-tap prompt to send the customer a WhatsApp update — but only for customers who set <b>WhatsApp</b> or <b>Both</b> as their preferred contact channel (Appointment form / Customers tab). WhatsApp can't be sent silently in the background like email — it always needs someone to tap Send.</div>
         <label style="display:flex;align-items:center;gap:10px;cursor:pointer;margin-bottom:6px">
@@ -15446,7 +15446,7 @@ async function renderSettings(force = false) {
       </div>
 
       <!-- ── CSV import — bulk customers + vehicles from paper / old system ── -->
-      <div class="card" style="padding:18px">
+      <div class="card" data-cat="data" style="padding:18px">
         <h3 style="margin:0 0 6px">Import customers from CSV</h3>
         <div style="color:var(--faint);font-size:13px;margin-bottom:14px;line-height:1.55">Migrating from paper or another system? Upload a CSV. Recognised columns (any order, case-insensitive): <code style="background:var(--bg2);padding:1px 5px;border-radius:4px;color:var(--acc2)">name, phone, email, address, plate, make_model, year, colour</code>. One row per vehicle — rows with the same customer name are merged into one customer with multiple vehicles.</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -15460,7 +15460,7 @@ async function renderSettings(force = false) {
 
       <!-- ── Preferred vendors — used to populate the vendor dropdown when a
            part is marked Ordered (Parts → Manage requests). ── -->
-      <div class="card" style="padding:18px">
+      <div class="card" data-cat="manage" style="padding:18px">
         <h3 style="margin:0 0 6px">Preferred vendors</h3>
         <div style="color:var(--faint);font-size:13px;margin-bottom:14px;line-height:1.55">Vendors your workshop orders parts from regularly. These show up as a dropdown when marking a part request "Ordered" — pick "Other…" there for a one-off vendor without adding it here.</div>
         <div id="sf-vendors-list" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
@@ -15477,7 +15477,7 @@ async function renderSettings(force = false) {
       </div>
 
       <!-- Danger zone -->
-      <div class="card" style="padding:18px;border:1px solid rgba(255,107,107,.3)">
+      <div class="card" data-cat="data" style="padding:18px;border:1px solid rgba(255,107,107,.3)">
         <h3 style="margin:0 0 6px;color:var(--red)">Danger zone</h3>
         <div style="color:var(--faint);font-size:13px;margin-bottom:14px">Wipe specific collections. Cannot be undone.</div>
         <div style="display:flex;flex-wrap:wrap;gap:8px">
@@ -25825,6 +25825,88 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
     return html;
   };
   window.__gpSign = { SIGC, makePad };
+})();
+</script>
+<script>
+// ═════════════════════════════════════════════════════════════════════════════
+//  SETTINGS, SORTED INTO SECTIONS
+//  The settings page opens on a list of sections; choosing one shows only its cards. Cards are only hidden, never moved or
+//  rebuilt, so every Save button works as before. A card's section comes from data-cat (cards in the page template) or from
+//  the table of host ids below (cards added by add-ons). Anything unlisted lands in "Extra features", so nothing goes missing.
+// ═════════════════════════════════════════════════════════════════════════════
+(function () {
+  const ICON = d => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const CATS = [
+    { id: 'profile', title: 'Workshop profile', desc: 'Name, logo, address, tax details, bank details and the tracking link', icon: '<path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/>' },
+    { id: 'manage', title: 'Workshop management', desc: 'Departments, service types, online booking, job packages, vendors and workflow', icon: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17v3h3l5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2-2z"/>' },
+    { id: 'team', title: 'Team & access', desc: 'Role permissions, dashboard widgets, PINs, staff login and branches', icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6 6 0 0 1 3.5 5.5"/>' },
+    { id: 'comms', title: 'Customer messages', desc: 'Emails, WhatsApp updates and the language customers receive', icon: '<path d="M21 11.5a8.4 8.4 0 0 1-12 7.6L3 21l1.9-5.6A8.4 8.4 0 1 1 21 11.5z"/>' },
+    { id: 'billing', title: 'Billing, payments & tax', desc: 'Invoice fees, pay-online link, warranty, e-invoicing and data clean-up', icon: '<path d="M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4"/>' },
+    { id: 'extra', title: 'Extra features', desc: 'Optional add-ons: customer extras, pickups, vouchers, breakdown requests, parts exchange', icon: '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1L3.2 9.4l6.1-.8z"/>' },
+    { id: 'data', title: 'Data & account', desc: 'Import customers and the danger zone', icon: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>' }
+  ];
+  const BY_ID = { obCardHost: 'manage', pkgCardHost: 'manage', langCardHost: 'comms', exCardHost: 'extra', bdCardHost: 'extra', tfCardHost: 'billing', extrasCardHost: 'extra', moreCardHost: 'extra', gp2CardHost: 'billing' };
+  const style = document.createElement('style');
+  style.textContent = `#settingsBody{display:flex;flex-direction:column}
+    #settingsBody>div:first-child:not(#setNav){grid-template-columns:minmax(0,1fr)}
+    #settingsBody>div>*{min-width:0;max-width:100%}
+    @media(max-width:700px){#settingsBody .card{overflow-x:auto}#settingsBody input:not([type=checkbox]):not([type=radio]):not([type=color]),#settingsBody select,#settingsBody textarea{max-width:100%;min-width:0}}
+    #setNav{order:-1;margin-bottom:16px}
+    #settingsBody .set-hide{display:none!important}
+    .set-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+    .set-tile{display:flex;gap:14px;align-items:flex-start;text-align:left;background:var(--surf);border:1px solid var(--brd);border-radius:14px;padding:18px;color:var(--txt);cursor:pointer;font-family:var(--fb);transition:border-color .15s,transform .15s}
+    .set-tile:hover,.set-tile:focus-visible{border-color:var(--acc);transform:translateY(-1px)}
+    .set-tile .ic{flex:none;width:42px;height:42px;border-radius:11px;background:var(--bg2);display:grid;place-items:center;color:var(--acc2)}
+    .set-tile b{display:block;font-size:15.5px;margin-bottom:3px}
+    .set-tile small{display:block;color:var(--faint);font-size:12.5px;line-height:1.5}
+    .set-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+    .set-head h2{margin:0;font-size:20px}
+    .set-pills{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;-webkit-overflow-scrolling:touch}
+    .set-pills button{flex:none;white-space:nowrap}
+    .set-pills button.on{border-color:var(--acc);color:var(--acc2)}`;
+  document.head.appendChild(style);
+  let open = '';
+  try { open = sessionStorage.getItem('gp_set_cat') || ''; } catch (_) {}
+  let obs = null;
+  const gridEl = () => { const b = document.getElementById('settingsBody'); const g0 = b && b.firstElementChild; return g0 && g0.id !== 'setNav' && !g0.classList.contains('placeholder') ? g0 : null; };
+  const catOf = el => el.dataset.cat || BY_ID[el.id] || 'extra';
+  const present = el => el.style.display !== 'none' && (el.children.length > 0 || el.textContent.trim() !== '');
+  function paint() {
+    const body = document.getElementById('settingsBody'), grid = gridEl(); if (!body) return;
+    let nav = document.getElementById('setNav');
+    if (!grid) { if (nav) nav.remove(); return; }
+    if (!nav) { nav = document.createElement('div'); nav.id = 'setNav'; body.appendChild(nav); }     // appended last (shown first via CSS) so the grid stays firstElementChild
+    const cards = [...grid.children];
+    const used = CATS.filter(c => cards.some(el => catOf(el) === c.id && present(el)));
+    const cur = used.find(c => c.id === open) || null;
+    cards.forEach(el => el.classList.toggle('set-hide', !cur || catOf(el) !== cur.id));
+    grid.classList.toggle('set-hide', !cur);
+    const html = cur
+      ? `<div class="set-head"><button type="button" class="mini-btn" data-set="">← All settings</button><h2>${cur.title}</h2></div><div class="set-pills">${used.map(c => `<button type="button" class="mini-btn${c.id === cur.id ? ' on' : ''}" data-set="${c.id}">${c.title}</button>`).join('')}</div>`
+      : `<div class="set-tiles">${used.map(c => `<button type="button" class="set-tile" data-set="${c.id}"><span class="ic">${ICON(c.icon)}</span><span><b>${c.title}</b><small>${c.desc}</small></span></button>`).join('')}</div>`;
+    if (nav.dataset.sig !== html) { nav.innerHTML = html; nav.dataset.sig = html; }
+  }
+  window.gpSettingsOpen = function (id) {
+    open = id || ''; try { sessionStorage.setItem('gp_set_cat', open); } catch (_) {}
+    paint(); const p = document.getElementById('tab-settings'); if (p) p.scrollIntoView({ block: 'start' });
+  };
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#setNav [data-set]'); if (b) gpSettingsOpen(b.dataset.set); });
+  // add-on cards arrive after the page is drawn — sort each one as soon as it appears
+  function watch() {
+    const body = document.getElementById('settingsBody'); if (!body) return;
+    if (obs) obs.disconnect();
+    let queued = false;
+    obs = new MutationObserver(muts => {
+      if (queued || muts.every(m => { const t = m.target.nodeType === 1 ? m.target : m.target.parentElement; return t && t.closest('#setNav'); })) return;
+      queued = true; requestAnimationFrame(() => { queued = false; paint(); });
+    });
+    obs.observe(body, { childList: true, subtree: true });
+  }
+  const _rs = window.renderSettings;
+  if (typeof _rs === 'function') window.renderSettings = async function () { watch(); const r = await _rs.apply(this, arguments); try { paint(); } catch (e) { console.warn('[settings sections]', e); } return r; };
+  // opening Settings from the menu starts at the list of sections
+  const _st = window.switchTab;
+  if (typeof _st === 'function') window.switchTab = function (tab) { if (tab === 'settings' && typeof currentTab !== 'undefined' && currentTab !== 'settings') { open = ''; try { sessionStorage.removeItem('gp_set_cat'); } catch (_) {} } return _st.apply(this, arguments); };
 })();
 </script>
 <script src="../gp-busy.js"></script>
