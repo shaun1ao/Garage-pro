@@ -1858,6 +1858,8 @@ async function publishTracking(bookingId) {
       // overwritten and track.html's dead code path never has data to show.
       pickup_gated: false,
       pickup_code: '',
+      // the customer may choose a pickup slot before the car is finished ("Let the customer pick a time online")
+      pickup_open: !!(j?.pickup_online && ['Client Informed', 'Washing', 'Ready for Pickup'].includes(status)),
       // Pre-existing damage recorded at intake — shown read-only on the Track
       // page so the customer can see the marks logged at drop-off. Positions
       // only (x/y/type/note); no other private data.
@@ -8239,6 +8241,10 @@ window.openInformClient = async function(jobId) {
         <div class="f-grp"><label>Pickup time <span class="req">*</span></label>
           <input id="ic-time" type="time" value="${escapeHtml(j.pickup_time || '10:00')}" /></div>
       </div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:-2px 0 14px">
+        <button type="button" class="mini-btn good" id="ic-online" onclick="_icOnline('${escapeHtml(j.id)}')">📅 Let the customer pick a time online</button>
+        <span style="font-size:11.5px;color:var(--faint)">No date or time needed — just assign the wash below, then press this.</span>
+      </div>
       <div class="f-row">
         <div class="f-grp"><label>Assign washing / detailing to <span class="req">*</span></label>
           <select id="ic-wash"><option value="">— Pick a worker —</option>${workerOpts}</select>
@@ -8266,6 +8272,7 @@ async function _saveInformClient(jobId) {
   if (!date || !time) throw new Error('Pickup date and time are required');
   if (!wash)          throw new Error('Pick a worker to wash and detail the car');
   j.status = 'Client Informed';
+  j.pickup_online = false;
   j.pickup_date = date;
   j.pickup_time = time;
   j.washing_assigned_to = wash;
@@ -8294,6 +8301,56 @@ async function _saveInformClient(jobId) {
   publishTracking(j.booking_id);
 }
 
+// "Let the customer pick a time online": same hand-off to the wash team, but the customer chooses the slot on their Track page.
+window._icOnline = async function (jobId) {
+  const j = D.jobs.find(x => x.id === jobId); if (!j) return showToast('Job not found', 'bad');
+  if (!isServiceAdvisorRole()) return showToast('Only Service Advisor / Owner can inform the customer', 'bad');
+  const err = document.getElementById('ic-err'), say = t => { if (err) err.textContent = t; else showToast(t, 'bad'); };
+  if (!((D.settings || {}).pickup || {}).enabled) return say('Switch on Pickup scheduling first: Settings → Extra features → More features.');
+  const wash = document.getElementById('ic-wash').value, note = document.getElementById('ic-note').value.trim();
+  if (!wash) return say('Pick a worker to wash and detail the car.');
+  if (!_wsTrackLink(j.plate || '', '')) return say('Set your workshop name in Settings first — the customer link is built from it.');
+  const btn = document.getElementById('ic-online'); if (btn) { btn.disabled = true; btn.textContent = 'Setting up…'; }
+  try {
+    // forget a time chosen on an earlier visit
+    try {
+      const ref = wsCol('pickup_requests').doc(_plateNorm(j.plate)), old = await ref.get();
+      if (old.exists) { if (old.data().hold_id) await wsCol('pickup_holds').doc(old.data().hold_id).delete().catch(() => {}); await ref.delete(); }
+    } catch (e) { console.warn('[pickup reset]', e); }
+    Object.assign(j, { status: 'Washing', pickup_online: true, pickup_link_at: new Date().toISOString(), pickup_date: '', pickup_time: '', washing_assigned_to: wash, wash_note: note, client_informed_at: nowStr(), client_informed_by: currentWorker?.name || '', updated_at: nowStr() });
+    await wsSave('jobs', D.jobs);
+    await publishTracking(j.booking_id);          // must be live before the customer opens the link
+  } catch (e) { if (btn) { btn.disabled = false; btn.textContent = '📅 Let the customer pick a time online'; } return say('Could not save: ' + (e.message || e)); }
+  notify({ kind: 'wash-assigned', message: `${j.plate} (${j.cust_name || '—'}) — wash & detail. The customer is choosing a pickup time online.${note ? ' Note: ' + note : ''}`, target: { worker_name: wash }, job_id: jobId });
+  audit('client-informed', `${j.plate} — customer picks pickup time online, wash by ${wash}`, { job_id: jobId });
+  closeModal(); renderJobs();
+  const id = escapeHtml(j.id);
+  _openSubModal({ title: `Send the pickup link · ${j.plate}`,
+    bodyHtml: `<div style="font-size:13.5px;line-height:1.6;color:var(--dim);margin-bottom:14px">Send <b style="color:var(--txt)">${escapeHtml(j.cust_name || 'the customer')}</b> the link to choose a time. Their choice appears on the job and in the <b>Pickups</b> tab.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="mini-btn good" onclick="pkSendLink('${id}','wa')">WhatsApp</button><button type="button" class="mini-btn" onclick="pkSendLink('${id}','email',this)">Email</button><button type="button" class="mini-btn" onclick="pkSendLink('${id}','copy')">Copy link</button></div>`,
+    footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-save" onclick="closeSubModal()">Done</button>` });
+};
+// the customer has chosen (or changed) a slot → put it on the job card and tell the people who need it
+window._gpPickupPicked = async function (reqs) {
+  try {
+    const changed = [];
+    (reqs || []).forEach(r => {
+      const j = (D.jobs || []).find(x => x.pickup_online && !['Delivered', 'Cancelled'].includes(x.status) && _plateNorm(x.plate) === _plateNorm(r.plate));
+      if (!j || !r.date || !r.time || String(r.updated_at || '') < String(j.pickup_link_at || '')) return;
+      if (j.pickup_date === r.date && j.pickup_time === r.time) return;
+      j.pickup_date = r.date; j.pickup_time = r.time; j.updated_at = nowStr(); changed.push(j);
+    });
+    if (!changed.length) return;
+    await wsSave('jobs', D.jobs);
+    changed.forEach(j => {
+      const message = `${j.plate} (${j.cust_name || '—'}) chose pickup: ${j.pickup_date} at ${j.pickup_time}`;
+      if (j.washing_assigned_to) notify({ kind: 'wash-assigned', message, target: { worker_name: j.washing_assigned_to }, job_id: j.id });
+      notify({ kind: 'ready-for-pickup', message, target: { role: 'service_advisor' }, job_id: j.id });
+    });
+    try { if (currentTab === 'jobs') renderJobs(); } catch (_) {}
+  } catch (e) { console.warn('[pickup picked]', e); }
+};
+
 // Wash team marks the car ready → Ready for Pickup. From here the existing checkout flow
 // runs and generates the final invoice scoped to whatever was actually approved/repaired.
 window.markWashReady = async function(jobId) {
@@ -8317,7 +8374,7 @@ window.markWashReady = async function(jobId) {
   audit('wash-done', `${j.plate} — washed/detailed, ready for handover`, { job_id: jobId });
   notify({
     kind: 'ready-for-pickup',
-    message: `${j.plate} (${j.cust_name || '—'}) — washed & ready. Pickup scheduled ${j.pickup_date || ''} ${j.pickup_time || ''}.`,
+    message: `${j.plate} (${j.cust_name || '—'}) — washed & ready. ${j.pickup_date ? `Pickup scheduled ${j.pickup_date} ${j.pickup_time || ''}.` : 'The customer has not chosen a pickup time yet.'}`,
     target: { role: 'service_advisor' },
     job_id: jobId
   });
@@ -10577,7 +10634,7 @@ async function _askPartQty(item) {
   const stock = Math.max(0, Number(item.qty || 0));
   const dflt = Math.max(1, Math.min(estQty - have, stock || estQty));
   for (;;) {
-    const ans = await customPrompt(`The estimate has ${estQty} × “${item.name}”${item.supplier ? ' (' + item.supplier + ')' : ''} at ${_cur()}${Number(e.price || 0).toLocaleString('en-IN')} each${have ? ` — ${have} already on this job card` : ''}. How many are you adding to the job card? (${stock} in stock)`, { title: 'How many?', initial: String(dflt), okLabel: 'Add', type: 'number', required: true });
+    const ans = await customPrompt(`The estimate has ${estQty} × “${item.name}”${item.supplier ? ' (' + item.supplier + ')' : ''} at ${_cur()}${Number(e.price || 0).toLocaleString('en-IN')} each${have ? ` — ${have} already on this job card` : ''}. How many are you adding to the job card? (${stock} in stock)`, { title: `How many? - ${item.name}`, initial: String(dflt), okLabel: 'Add', type: 'number', required: true });
     if (ans === null) return 0;
     const n = Math.floor(Number(ans));
     if (Number.isFinite(n) && n >= 1) return n;
@@ -13935,8 +13992,11 @@ function _openPartReqDetail(reqId) {
         : it.status === 'Ordered'
           ? `<button class="mini-btn good" onclick="_prMarkReceived('${escapeHtml(reqId)}','${escapeHtml(it.id)}')">✓ Mark received</button>${act('↶ Back to pending', 'Pending', '')}`
           : it.status === 'Received'
-            ? `<span style="font-size:11px;color:var(--teal);font-weight:700">✓ Stocked to inventory</span>${act('↶ Undo', 'Ordered', '')}`
+            ? `<span style="font-size:11px;color:var(--teal);font-weight:700">${it.from_stock ? '✓ Already in inventory' : '✓ Stocked to inventory'}</span>${act('↶ Undo', it.from_stock ? 'Pending' : 'Ordered', '')}`
             : `${act('↶ Re-open', 'Pending', '')}`;
+    }
+    if (isApprover && (it.status === 'Pending' || it.status === 'Ordered') && it.customer_approval !== 'Declined' && _invSameName(it.name).length) {
+      buttons = `<button class="mini-btn good" onclick="_prInStock('${escapeHtml(reqId)}','${escapeHtml(it.id)}')" title="A part with this name is in your inventory">✓ Already in inventory</button>` + buttons;
     }
     // Cost/MRP — set once (via _prMarkOrdered) then shown read-only; requester sees them too once ordered.
     const priceVal = (it.price == null || it.price === '') ? '' : String(it.price);
@@ -13958,7 +14018,9 @@ function _openPartReqDetail(reqId) {
     return `
       <div style="display:flex;align-items:flex-start;gap:12px;padding:11px 14px;background:var(--bg2);border:1px solid var(--brd);border-radius:9px;margin-bottom:7px">
         <div style="flex:1;min-width:0">
-          <div style="font-weight:700;color:var(--txt);font-size:13.5px">${escapeHtml(it.name)} <span style="font-weight:500;color:var(--faint);font-size:12px">× ${it.qty}</span></div>
+          <div style="font-weight:700;color:var(--txt);font-size:13.5px">${escapeHtml(it.name)} ${_prCanEditQty(r, it)
+            ? `<label style="font-weight:500;color:var(--faint);font-size:12px;white-space:nowrap;margin-left:4px">× <input type="number" min="1" step="1" value="${escapeHtml(String(it.qty))}" aria-label="Quantity of ${escapeHtml(it.name)}" onchange="_prSetQty('${escapeHtml(reqId)}','${escapeHtml(it.id)}',this.value)" style="width:70px;padding:4px 7px;border-radius:6px;border:1px solid var(--brd2);background:var(--bg);color:var(--txt);font-size:13px"></label>`
+            : `<span style="font-weight:500;color:var(--faint);font-size:12px">× ${it.qty}</span>`}</div>
           <div style="margin-top:3px;display:flex;gap:5px;flex-wrap:wrap"><span style="display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.04em;padding:2px 8px;border-radius:100px;background:${tint.bg};color:${tint.fg}">${(it.status || 'PENDING').toUpperCase()}</span>${_prCustomerApprovalPill(it.customer_approval)}</div>
           ${_prConcernBlock(r, it)}
           ${priceBlock}
@@ -14551,6 +14613,7 @@ window.setPartStatus = async function(reqId, status, itemId, extra) {
       arrived.push({ name, qty });
     }
     it.status = status;
+    if (status !== 'Received') it.from_stock = false;
   }
   // Recompute the request-level rollup so the list view shows the right pill
   r.status     = _prRollupStatus(r);
@@ -14610,6 +14673,124 @@ window.setPartStatus = async function(reqId, status, itemId, extra) {
       document.querySelector('#gpSubModalBody [data-prid]')?.dataset?.prid === reqId) {
     _openPartReqDetail(reqId);   // re-render the detail with fresh per-item state
   }
+};
+
+// ── Change the quantity on a request line ──
+// Parts department (and owner / manager through the same permission) and Service Advisor can edit any open line; whoever raised
+// the request can edit it while it is still Pending. Received / cancelled lines are locked (stock has already moved).
+function _prCanEditQty(r, it) {
+  const st = it.status || 'Pending';
+  if (st !== 'Pending' && st !== 'Ordered') return false;
+  return canApproveParts() || isServiceAdvisorRole() || (st === 'Pending' && !!currentWorker && r.requested_by_id === currentWorker.id);
+}
+window._prSetQty = async function (reqId, itemId, value) {
+  const r = D.parts_requests.find(x => x.id === reqId); if (!r) return showToast('Request not found', 'bad');
+  r.items = _prRequestItems(r);
+  const it = r.items.find(x => x.id === itemId); if (!it) return showToast('Item not found', 'bad');
+  if (!_prCanEditQty(r, it)) { showToast('This quantity can no longer be changed', 'bad'); return _openPartReqDetail(reqId); }
+  const n = Number(value), old = Math.max(1, Number(it.qty || 1));
+  if (!Number.isInteger(n) || n < 1 || n > 9999) { showToast('Enter a whole number, 1 or more', 'bad'); return _openPartReqDetail(reqId); }
+  if (n === old) return;
+  it.qty = n; r.updated_at = nowStr(); r.updated_by = currentWorker?.name || '';
+  // carry it to the job's estimate, but only if the estimate still has the old quantity (never overwrite an advisor's own figure)
+  const job = r.job_id ? (D.jobs || []).find(x => x.id === r.job_id) : null;
+  const key = String(it.name || '').trim().toLowerCase(), same = x => String(x.name || '').trim().toLowerCase() === key && (!it.concern_id || !x.concern_id || x.concern_id === it.concern_id);
+  const est = job && (job.est_parts || []).find(same);
+  let jobTouched = false, invTouched = false, estNote = '';
+  if (est) {
+    if (Number(est.qty || 1) === old) {
+      est.qty = n; job.updated_at = nowStr(); jobTouched = true; estNote = ' · estimate updated';
+      if (it.customer_approval === 'Approved' || it.customer_approval === 'Declined') it.customer_approval = 'Pending';   // new quantity → needs a fresh yes
+      const inv = (D.invoices || []).find(x => x.job_id === job.id), line = inv && inv.is_estimate && (inv.lines || []).find(same);
+      if (line) { line.approval = 'pending'; inv.updated_at = nowStr(); invTouched = true; }
+      try { if (typeof _editingJob !== 'undefined' && _editingJob && _editingJob.id === job.id) { const e2 = (_editingJob.est_parts || []).find(same); if (e2) e2.qty = n; } } catch (_) {}
+    } else estNote = ` · the estimate still says × ${est.qty} — change it on the job card if needed`;
+  }
+  const writes = [wsSave('parts_requests', D.parts_requests)];
+  if (jobTouched) writes.push(wsSave('jobs', D.jobs));
+  if (invTouched) writes.push(wsSave('invoices', D.invoices));
+  try { await Promise.all(writes); } catch (e) { return showToast('Could not save: ' + (e?.message || e), 'bad'); }
+  if (jobTouched && job.approval_token && !isServiceAdvisorRole()) notify({ kind: 'estimate-ready', message: `${it.name} is now × ${n} on the ${job.plate || ''} estimate — send the updated estimate for approval`, target: { role: 'service_advisor' }, job_id: job.id });
+  if (it.status === 'Ordered' && !canApproveParts()) notify({ kind: 'parts-request', message: `Quantity changed on an ordered part: ${it.name} ${old} → ${n}`, target: { role: 'parts_dept' }, job_id: r.job_id || '', meta: { request_id: r.id } });
+  audit('part-qty', `${it.name}: ${old} → ${n}${r.plate ? ' · ' + r.plate : ''}`, { request_id: reqId, item_id: itemId });
+  showToast(`Quantity changed to ${n}${estNote}${it.status === 'Ordered' ? ' · already ordered: check with the supplier' : ''}`, 'good');
+  await _refreshActivePartsView();
+  _openPartReqDetail(reqId);
+};
+
+// ── "Already in inventory": the part asked for is one we stock (same name) ──
+function _invSameName(name) {
+  const k = String(name || '').trim().toLowerCase();
+  return k ? (D.inventory || []).filter(x => _invNameKey(x) === k) : [];
+}
+window._prInStock = function (reqId, itemId) {
+  if (!canApproveParts()) return showToast('Only the Parts department can do this', 'bad');
+  const r = D.parts_requests.find(x => x.id === reqId); if (!r) return showToast('Request not found', 'bad');
+  const it = _prRequestItems(r).find(x => x.id === itemId); if (!it) return showToast('Item not found', 'bad');
+  const found = _invSameName(it.name); if (!found.length) return showToast('That part is no longer in the inventory', 'bad');
+  const asked = Math.max(1, Number(it.qty || 1));
+  const label = x => `${x.name}${(x.supplier || x.vendor) ? ' · ' + (x.supplier || x.vendor) : ''} — ${Number(x.qty || 0)} in stock${x.location ? ' · ' + x.location : ''}`;
+  _openSubModal({
+    title: `Already in inventory · ${it.name}`,
+    bodyHtml: `
+      <div style="font-size:13px;color:var(--dim);margin-bottom:10px">Requested: <b style="color:var(--txt)">× ${asked}</b></div>
+      <div class="f-grp"><label>Inventory item</label><select id="is-inv" onchange="_prInStockCheck(${asked})">${found.map(x => `<option value="${escapeHtml(x.id)}" data-qty="${Number(x.qty || 0)}">${escapeHtml(label(x))}</option>`).join('')}</select></div>
+      <div id="is-warn" style="display:none;font-size:12.5px;color:var(--red);margin-bottom:10px"></div>
+      <div style="border:1px solid var(--brd);border-radius:10px;padding:12px 14px;margin-bottom:10px">
+        <div style="font-weight:700;margin-bottom:4px">Just mark it as there</div>
+        <div style="font-size:12.5px;color:var(--faint);margin-bottom:9px">The request shows the part as available from your inventory. Stock numbers don't change.</div>
+        <button type="button" class="mini-btn good" onclick="_prInStockApply('${escapeHtml(reqId)}','${escapeHtml(itemId)}',false)">Mark as in inventory</button></div>
+      <div style="border:1px solid var(--brd);border-radius:10px;padding:12px 14px">
+        <div style="font-weight:700;margin-bottom:4px">Add more to stock</div>
+        <div style="font-size:12.5px;color:var(--faint);margin-bottom:9px">Increases the stock of this item and marks the request as there.</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="is-qty" type="number" min="1" step="1" value="${asked}" aria-label="How many more" style="width:90px;padding:8px 10px;border-radius:7px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt)">
+        <button type="button" class="mini-btn" onclick="_prInStockApply('${escapeHtml(reqId)}','${escapeHtml(itemId)}',true)">Add to stock &amp; mark as there</button></div></div>`,
+    footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="_openPartReqDetail('${escapeHtml(reqId)}')">Back</button>`
+  });
+  _prInStockCheck(asked);
+};
+window._prInStockCheck = function (asked) {
+  const o = document.getElementById('is-inv')?.selectedOptions[0], w = document.getElementById('is-warn'); if (!o || !w) return;
+  const have = Number(o.dataset.qty || 0);
+  w.style.display = have < asked ? 'block' : 'none';
+  w.textContent = have < asked ? `Only ${have} in stock, ${asked} requested.` : '';
+};
+let _prInStockBusy = false;
+window._prInStockApply = async function (reqId, itemId, addMore) {
+  if (_prInStockBusy) return;
+  if (!canApproveParts()) return showToast('Only the Parts department can do this', 'bad');
+  const r = D.parts_requests.find(x => x.id === reqId); if (!r) return showToast('Request not found', 'bad');
+  r.items = _prRequestItems(r);
+  const it = r.items.find(x => x.id === itemId); if (!it || (it.status !== 'Pending' && it.status !== 'Ordered')) return showToast('This item has already been handled', 'bad');
+  const inv = (D.inventory || []).find(x => x.id === document.getElementById('is-inv')?.value); if (!inv) return showToast('Pick the inventory item', 'bad');
+  let add = 0;
+  if (addMore) {
+    add = Number(document.getElementById('is-qty')?.value);
+    if (!Number.isInteger(add) || add < 1) return showToast('Enter how many to add (a whole number, 1 or more)', 'bad');
+  } else if (Number(inv.qty || 0) < Number(it.qty || 1)) {
+    if (!(await customConfirm(`Only ${Number(inv.qty || 0)} in stock but ${it.qty} requested. Mark it as there anyway?`, { title: 'Not enough in stock', okLabel: 'Mark anyway', danger: false }))) return;
+  }
+  _prInStockBusy = true;
+  try {
+    if (add) { inv.qty = Math.max(0, Number(inv.qty || 0)) + add; inv.updated_at = nowStr(); }
+    it.status = 'Received';
+    it.stocked = !!add;          // stock was only changed when more were added
+    it.from_stock = true;
+    if (inv.location) it.location = inv.location;
+    r.status = _prRollupStatus(r); r.updated_at = nowStr(); r.updated_by = currentWorker?.name || '';
+    if (r.status === 'Received') r.stocked = true;
+    const writes = [wsSave('parts_requests', D.parts_requests)];
+    if (add) writes.push(wsSave('inventory', D.inventory));
+    await Promise.all(writes);
+    audit('part-in-stock', `${it.name} ×${it.qty}${add ? ` · stock +${add}` : ''}`, { request_id: reqId, item_id: itemId });
+    if (r.requested_by_id !== currentWorker?.id && (r.requested_by_id || r.requested_by)) {
+      notify({ kind: 'parts-arrived', message: `${it.name} ×${it.qty} is in the inventory${r.plate ? ' — for ' + r.plate : ''}`, target: r.requested_by_id ? { worker_id: r.requested_by_id } : { worker_name: r.requested_by }, job_id: r.job_id || '', booking_id: r.booking_id || '', meta: { request_id: r.id } });
+    }
+    showToast(add ? `Added ${add} to stock and marked as there` : 'Marked as in inventory', 'good');
+  } catch (e) { showToast('Could not save: ' + (e?.message || e), 'bad'); }
+  finally { _prInStockBusy = false; }
+  await _refreshActivePartsView();
+  _openPartReqDetail(reqId);
 };
 
 // A parts-request item that just got priced (marked Ordered with cost+MRP)
@@ -14709,7 +14890,7 @@ function _prRequestItems(r) {
       // Which customer concern on the job card this part is for. This was being dropped on every normalise pass
       // (setPartStatus re-runs it on each status change), so the link vanished as soon as a part was ordered.
       concern_id: it.concern_id || '', concern_title: it.concern_title || '',
-      vendor: it.vendor || ''
+      vendor: it.vendor || '', from_stock: !!it.from_stock
     }));
   }
   if (r.part_name) {
@@ -14721,7 +14902,7 @@ function _prRequestItems(r) {
       location: r.location || '', supplier: r.supplier || '', barcode: r.barcode || '',
       customer_approval: r.customer_approval || '',
       concern_id: r.concern_id || '', concern_title: r.concern_title || '',
-      vendor: r.vendor || ''
+      vendor: r.vendor || '', from_stock: !!r.from_stock
     }];
   }
   return [];
@@ -20502,11 +20683,13 @@ async function renderWorkload(force = false) {
       const FV = firebase.firestore.FieldValue, n = v => FV.increment(v);
       const map = o => Object.keys(o).reduce((a, k) => (a[k] = n(o[k]), a), {});
       const now = new Date(), hour = String(now.getHours());
-      const base = { sessions: n(b.sessions), activeSecs: n(b.secs), tabViews: n(b.tabViews), actionsTotal: n(b.actionsTotal),
-                     tabs: map(b.tabs), tabSecs: map(b.tabSecs), actions: map(b.actions) };
-      const daily = Object.assign({ date: today(), updatedMs: Date.now() }, base,
-        { hours: { [hour]: n(b.sessions ? b.sessions : 0) }, devices: map(b.devices), roles: map(b.roles) });
-      if (!b.sessions) delete daily.hours;
+      // NEVER send an empty map: with merge:true Firestore treats {} as a value and REPLACES the stored map, which wiped the
+      // page counts on every 30-second flush that had no new page views.
+      const maps = o => Object.keys(o).reduce((a, k) => { if (Object.keys(o[k]).length) a[k] = map(o[k]); return a; }, {});
+      const base = Object.assign({ sessions: n(b.sessions), activeSecs: n(b.secs), tabViews: n(b.tabViews), actionsTotal: n(b.actionsTotal) },
+                     maps({ tabs: b.tabs, tabSecs: b.tabSecs, actions: b.actions }));
+      const daily = Object.assign({ date: today(), updatedMs: Date.now() }, base, maps({ devices: b.devices, roles: b.roles }));
+      if (b.sessions) daily.hours = { [hour]: n(b.sessions) };
       const prof = (typeof userProfile !== 'undefined' && userProfile) || {};
       const sub = prof.subscription || {};
       const ws = Object.assign({ lastSeenMs: Date.now(), name: prof.workshop_name || prof.name || '', plan: sub.planName || sub.plan || '',
@@ -22689,7 +22872,7 @@ async function renderWorkload(force = false) {
       title: 'Add labour before sending',
       bodyHtml: `<div style="font-size:14px;line-height:1.6;color:var(--dim)">
         Every estimate must include <b style="color:var(--txt)">labour</b> for the parts and work${what ? ' — ' + esc(what) : ''}. <b>${cur().trim()} 0 is fine</b> (e.g. warranty or goodwill work), but a labour line has to be there so nothing goes out by mistake.
-        <div style="margin-top:12px;padding:11px 13px;background:var(--bg2);border:1px solid var(--brd);border-radius:9px;font-size:12.5px">Add it in the job card → <b>Estimate → Estimated services</b>. Labour changes are always made there.</div></div>`,
+        <div style="margin-top:12px;padding:11px 13px;background:var(--bg2);border:1px solid var(--brd);border-radius:9px;font-size:12.5px">Add it from the <b>parts request</b> or the estimate sheet, or in the job card → <b>Estimate → Estimated services</b>.</div></div>`,
       footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Cancel</button>
         <button class="fbtn fbtn-save" onclick="_estOpenJobCard('${esc(j.id)}')">Open job card &amp; add labour</button>`
     });
@@ -22852,8 +23035,9 @@ async function renderWorkload(force = false) {
         <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12.5px;margin-bottom:12px"><div><b style="color:var(--txt)">${esc(j.cust_name || '—')}</b> · ${esc(j.type || '')}</div><div>${statusPill(j.status || '—')}${_awaitChip(j)}</div></div>
         <div style="font-family:var(--fd);font-weight:700;font-size:12.5px;color:var(--dim);margin:0 0 6px">PARTS</div>
         ${parts.length ? parts.map((p, i) => row('part', p.name, Math.max(1, num(p.qty || 1)), num(p.price), i)).join('') : '<div style="color:var(--faint);font-size:12.5px;margin-bottom:8px">No parts priced yet — the parts department adds prices in the parts request.</div>'}
+        ${canLabour() ? `<div style="font-family:var(--fd);font-weight:700;font-size:12.5px;color:var(--dim);margin:12px 0 0">LABOUR</div>${labourEditor(j, 'sheet')}${lab.length ? '' : `<div style="font-size:12px;color:var(--red);margin-top:6px">⚠ Labour is required before this can be sent (${cur().trim()} 0 is fine).</div>`}` : `
         <div style="font-family:var(--fd);font-weight:700;font-size:12.5px;color:var(--dim);margin:12px 0 6px;display:flex;justify-content:space-between;align-items:center">LABOUR <button type="button" class="mini-btn" onclick="_estOpenJobCard('${esc(j.id)}')">${lab.length ? 'Edit labour in job card' : '+ Add labour in job card'}</button></div>
-        ${lab.length ? lab.map(s => row('labour', s.name, 1, num(s.price), 0)).join('') : `<div style="padding:11px 13px;border:1px dashed var(--red);border-radius:9px;color:var(--red);font-size:12.5px">⚠ Labour required before this can be sent (${cur().trim()} 0 is fine). Add it in the job card.</div>`}
+        ${lab.length ? lab.map(s => row('labour', s.name, 1, num(s.price), 0)).join('') : `<div style="padding:11px 13px;border:1px dashed var(--red);border-radius:9px;color:var(--red);font-size:12.5px">⚠ Labour required before this can be sent (${cur().trim()} 0 is fine). Add it in the job card.</div>`}`}
         <div style="margin-top:12px;padding:11px 13px;background:var(--bg2);border:1px solid var(--brd);border-radius:9px;font-size:13px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><span>Parts <b>${money(t.partsTaxable)}</b> · Labour <b>${money(t.labour)}</b> · ${esc(ctry().taxName)} <b>${money(t.gst)}</b></span><span>Total <b style="color:var(--teal)">${money(t.roundOff)}</b></span></div>`,
       footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Close</button>
         ${sa ? `<button class="fbtn fbtn-save" onclick="estSend('${esc(j.id)}')">${j.approval_token ? 'Send updated estimate' : 'Send estimate'} ▸</button>` : ''}`
@@ -22876,6 +23060,63 @@ async function renderWorkload(force = false) {
     openEstimateSheet(jobId);
   };
 
+  // ───────── labour on the estimate, editable from the parts request and the estimate sheet (same lines as the job card) ─────────
+  const canLabour = () => canApproveParts() || isServiceAdvisorRole();
+  const labInp = 'padding:7px 9px;border-radius:7px;border:1px solid var(--brd2);background:var(--surf);color:var(--txt);font-size:13px';
+  function labourEditor(j, back) {
+    const all = j.est_services || [];
+    const rows = all.map((s, i) => !(s.name || '').trim() ? '' : `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+        <input type="text" value="${esc(s.name)}" aria-label="Labour description" onchange="_labSet('${esc(j.id)}',${i},'name',this.value,'${esc(back)}')" style="${labInp};flex:1;min-width:150px">
+        <input type="number" min="0" step="any" value="${esc(num(s.price))}" aria-label="Labour price" onchange="_labSet('${esc(j.id)}',${i},'price',this.value,'${esc(back)}')" style="${labInp};width:100px;text-align:right">
+        <label style="display:flex;gap:4px;align-items:center;font-size:12px;color:var(--faint)"><input type="checkbox" ${_svcTaxable(s.taxable) ? 'checked' : ''} onchange="_labSet('${esc(j.id)}',${i},'taxable',this.checked,'${esc(back)}')">Tax</label>
+        ${badge(lineState(j, 'labour', s.name, 1, num(s.price)))}
+        <button type="button" class="mini-btn danger" title="Remove" onclick="_labRemove('${esc(j.id)}',${i},'${esc(back)}')">✕</button></div>`).join('');
+    return `<div data-labour="${esc(j.id)}" style="margin-top:10px">${rows}
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <input type="text" id="lab-name" maxlength="120" placeholder="Labour / service, e.g. Brake pad fitting" style="${labInp};flex:1;min-width:150px" onkeydown="if(event.key==='Enter'){event.preventDefault();_labAdd('${esc(j.id)}','${esc(back)}')}">
+        <input type="number" id="lab-price" min="0" step="any" placeholder="${esc(cur().trim())} price" style="${labInp};width:100px;text-align:right" onkeydown="if(event.key==='Enter'){event.preventDefault();_labAdd('${esc(j.id)}','${esc(back)}')}">
+        <label style="display:flex;gap:4px;align-items:center;font-size:12px;color:var(--faint)"><input type="checkbox" id="lab-tax" ${_svcTaxable(undefined) ? 'checked' : ''}>Tax</label>
+        <button type="button" class="mini-btn good" onclick="_labAdd('${esc(j.id)}','${esc(back)}')">+ Add labour</button></div></div>`;
+  }
+  async function labCommit(j, back, what) {
+    j.updated_at = nowStr();
+    // keep an open job card in step, so saving it doesn't undo this change
+    try { if (typeof _editingJob !== 'undefined' && _editingJob && _editingJob.id === j.id) _editingJob.est_services = (j.est_services || []).map(x => Object.assign({}, x)); } catch (_) {}
+    try { await wsSave('jobs', D.jobs); } catch (e) { return showToast('Could not save: ' + (e.message || e), 'bad'); }
+    if (!isServiceAdvisorRole()) notify({ kind: 'estimate-ready', message: `Labour ${what} on the ${j.plate || ''} estimate${j.approval_token ? ' — send the updated estimate for approval' : ''}`, target: { role: 'service_advisor' }, job_id: j.id });
+    audit('estimate-labour', `${what} · ${j.plate || ''}`, { job_id: j.id });
+    showToast(`Labour ${what}`, 'good');
+    try { await _refreshActivePartsView(); } catch (_) {}
+    if (String(back).startsWith('req:')) _openPartReqDetail(back.slice(4)); else openEstimateSheet(j.id);
+  }
+  // a changed labour price needs a fresh yes from the customer, exactly like a re-priced part
+  function labReask(j, name) { const inv = invOf(j); const ch = inv && (inv.charges || []).find(c => K(c.name) === K(name)); if (ch) { ch.approval = 'pending'; inv.updated_at = nowStr(); wsSave('invoices', D.invoices); } }
+  window._labAdd = async function (jobId, back) {
+    if (!canLabour()) return showToast('Only the Parts department or Service Advisor / Owner can add labour', 'bad');
+    const j = jobById(jobId); if (!j) return showToast('Job not found', 'bad');
+    const name = (document.getElementById('lab-name').value || '').trim(), raw = document.getElementById('lab-price').value, price = Number(raw);
+    if (!name) return showToast('Describe the labour or service', 'bad');
+    if (raw === '' || !Number.isFinite(price) || price < 0) return showToast('Enter a price (0 is fine)', 'bad');
+    if ((j.est_services || []).some(x => K(x.name) === K(name))) return showToast('That labour line is already on the estimate — change its price instead', 'bad');
+    (j.est_services = j.est_services || []).push({ name, type: '', price, taxable: document.getElementById('lab-tax').checked });
+    await labCommit(j, back, 'added');
+  };
+  window._labSet = async function (jobId, i, field, value, back) {
+    if (!canLabour()) return showToast('Only the Parts department or Service Advisor / Owner can edit labour', 'bad');
+    const j = jobById(jobId), s = j && (j.est_services || [])[i]; if (!s) return;
+    if (field === 'price') { const n = Number(value); if (value === '' || !Number.isFinite(n) || n < 0) return showToast('Enter a price of 0 or more', 'bad'); if (n === num(s.price)) return; s.price = n; labReask(j, s.name); }
+    else if (field === 'name') { const v = String(value).trim(); if (!v) return showToast('A labour line needs a description', 'bad'); if ((j.est_services || []).some((x, k) => k !== i && K(x.name) === K(v))) return showToast('Another line already has that description', 'bad'); s.name = v; }
+    else s.taxable = !!value;
+    await labCommit(j, back, 'updated');
+  };
+  window._labRemove = async function (jobId, i, back) {
+    if (!canLabour()) return showToast('Only the Parts department or Service Advisor / Owner can remove labour', 'bad');
+    const j = jobById(jobId), s = j && (j.est_services || [])[i]; if (!s) return;
+    if (!(await customConfirm(`Remove "${s.name}" from the estimate?`, { title: 'Remove labour', okLabel: 'Remove' }))) return;
+    j.est_services.splice(j.est_services.indexOf(s), 1);
+    await labCommit(j, back, 'removed');
+  };
+
   // ───────── parts-request box ─────────
   window._estRequestBar = function (r, j) {
     if (!j) return '';
@@ -22886,7 +23127,8 @@ async function renderWorkload(force = false) {
     b.push(`<button type="button" class="mini-btn" onclick="openEstimateSheet('${esc(j.id)}')">📋 Review estimate</button>`);
     return `<div style="padding:11px 13px;background:var(--bg2);border:1px solid var(--brd);border-radius:9px;margin-bottom:12px">
       <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">${b.join('')}</div>
-      <div style="margin-top:8px;font-size:11.5px;color:${lab ? 'var(--teal)' : 'var(--red)'}">${lab ? `✓ Labour added (${lab} line${lab === 1 ? '' : 's'})` : `⚠ No labour yet — it's required before the estimate can be sent (${cur().trim()} 0 is fine). Add it in the job card.`}${j.awaiting_new_approval ? ' · ⏳ revised estimate awaiting approval' : ''}${!sa ? ' · only the service advisor can send' : ''}</div></div>`;
+      <div style="margin-top:8px;font-size:11.5px;color:${lab ? 'var(--teal)' : 'var(--red)'}">${lab ? `✓ Labour added (${lab} line${lab === 1 ? '' : 's'})` : `⚠ No labour yet — it's required before the estimate can be sent (${cur().trim()} 0 is fine). Add it below or in the job card.`}${j.awaiting_new_approval ? ' · ⏳ revised estimate awaiting approval' : ''}${!sa ? ' · only the service advisor can send' : ''}</div>
+      ${canLabour() ? `<div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--brd2)"><div style="font-family:var(--fd);font-weight:700;font-size:12.5px;color:var(--dim)">LABOUR ON THE ESTIMATE</div>${labourEditor(j, 'req:' + r.id)}</div>` : ''}</div>`;
   };
 
   window._prSetPrice = async function (reqId, itemId) {
@@ -22967,7 +23209,7 @@ async function renderWorkload(force = false) {
     return r;
   };
 
-  GP.addLang('en', { 'cta.pickup': 'Choose your pickup time', 'note.work_complete': 'A pickup time will be coordinated with you soon.', 'ev.pickup_choose.h': 'Choose your pickup time', 'ev.pickup_choose.s': 'Choose your pickup time', 'note.pickup_choose': 'Your car is ready. Open the link below and choose the pickup time that suits you.', 'wa.pickupChoose': 'Hi {name}, your {plate} is ready at {ws}. Please choose a pickup time that suits you here:', 'wa.workComplete': 'Hi {name}, the work on your {plate} at {ws} is complete. A pickup time will be coordinated with you soon.', 'wa.workStarted': 'Hi {name}, we have started work on your {plate} at {ws}.', 'wa.qcStarted': 'Hi {name}, the repair on your {plate} is done and final checks are under way at {ws}.', 'wa.approved': 'Hi {name}, thanks — we have your approval for {plate} and are proceeding. — {ws}', 'ev.estimate_updated.h': 'Your repair estimate has been updated', 'ev.estimate_updated.s': 'Updated estimate', 'ev.qc_started.h': 'The repair is done — final checks under way', 'ev.qc_started.s': 'Repair done, final checks', 'ev.pickup_scheduled.h': 'Your pickup time is confirmed', 'ev.pickup_scheduled.s': 'Pickup confirmed' });
+  GP.addLang('en', { 'cta.pickup': 'Choose your pickup time', 'note.work_complete': 'A pickup time will be coordinated with you soon.', 'ev.pickup_choose.h': 'Choose your pickup time', 'ev.pickup_choose.s': 'Choose your pickup time', 'note.pickup_choose': 'Open the link below and choose the time that suits you to collect your car.', 'wa.pickupChoose': 'Hi {name}, please choose a time that suits you to collect your {plate} from {ws}:', 'wa.workComplete': 'Hi {name}, the work on your {plate} at {ws} is complete. A pickup time will be coordinated with you soon.', 'wa.workStarted': 'Hi {name}, we have started work on your {plate} at {ws}.', 'wa.qcStarted': 'Hi {name}, the repair on your {plate} is done and final checks are under way at {ws}.', 'wa.approved': 'Hi {name}, thanks — we have your approval for {plate} and are proceeding. — {ws}', 'ev.estimate_updated.h': 'Your repair estimate has been updated', 'ev.estimate_updated.s': 'Updated estimate', 'ev.qc_started.h': 'The repair is done — final checks under way', 'ev.qc_started.s': 'Repair done, final checks', 'ev.pickup_scheduled.h': 'Your pickup time is confirmed', 'ev.pickup_scheduled.s': 'Pickup confirmed' });
   GP.addLang('hi', { 'ev.estimate_updated.h': 'आपकी मरम्मत का अनुमान अपडेट हुआ है', 'ev.estimate_updated.s': 'अपडेट किया गया अनुमान', 'ev.qc_started.h': 'मरम्मत पूरी हुई — अंतिम जाँच जारी है', 'ev.qc_started.s': 'मरम्मत पूरी, अंतिम जाँच', 'ev.pickup_scheduled.h': 'आपके पिकअप का समय तय हो गया है', 'ev.pickup_scheduled.s': 'पिकअप की पुष्टि' });
   GP.addLang('ar', { 'ev.estimate_updated.h': 'تم تحديث عرض السعر الخاص بك', 'ev.estimate_updated.s': 'عرض سعر محدّث', 'ev.qc_started.h': 'اكتمل الإصلاح — الفحص النهائي جارٍ', 'ev.qc_started.s': 'اكتمل الإصلاح، الفحص النهائي', 'ev.pickup_scheduled.h': 'تم تأكيد موعد الاستلام', 'ev.pickup_scheduled.s': 'تأكيد موعد الاستلام' });
   GP.addLang('en', { 'wa.estimate': 'Hi {name}, your estimate for {plate} from {ws} ({amount}) is ready. Please review and approve here: {link}', 'cta.estimate2': 'Review & approve your estimate' });
@@ -24688,6 +24930,7 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
         PS.reqs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
         PS.reqs.forEach(r => { if (r.prev_hold_id) wsCol('pickup_holds').doc(r.prev_hold_id).delete().then(() => wsCol('pickup_requests').doc(r.id).update({ prev_hold_id: '' })).catch(() => {}); });
         if (PS.loaded) PS.reqs.filter(r => before.get(r.id) !== r.date + r.time).forEach(r => showToast(`📦 ${r.plate} — pickup ${dmy(r.date)} at ${r.time}`, 'good'));
+        if (window._gpPickupPicked) window._gpPickupPicked(PS.reqs);
         PS.loaded = true; setBadge('pickups', PS.reqs.filter(r => r.date === today()).length); if (currentTab === 'pickups') drawPickups();
       }, e => console.warn('[pickup listener]', e.code || e));
     } catch (e) { console.warn('[pickup listener]', e); }
