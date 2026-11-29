@@ -641,7 +641,7 @@ function _trackRenderStatus(data) {
     ${_trackDamageHTML(data)}
   </div>`;
   document.getElementById('track-status-card').insertAdjacentHTML('beforeend', _trackExtrasHTML(data));
-  if (data.status === 'Ready for Pickup') _trackPickup(data);
+  if (data.status === 'Ready for Pickup' || data.pickup_open === true) _trackPickup(data);
   const hist = Array.isArray(data.history) ? data.history.slice().reverse() : [];
   const histHtml = hist.length
     ? hist.map((h, i) => `<div class="track-hist-item ${i === 0 ? 'is-current' : ''}">
@@ -659,7 +659,7 @@ function _trackSafeUrl(u){ return /^https:\/\/[^\s"'<>]+$/.test(String(u||'')) ?
 function _trackMoney(n, c){ return _trackEsc(c||'') + Number(n||0).toLocaleString('en-IN', {maximumFractionDigits:2}); }
 function _trackDate(iso){ try { return new Date(iso + 'T12:00:00').toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric'}); } catch(_) { return iso || ''; } }
 function _trackExtrasHTML(data){
-  let h = data.status === 'Ready for Pickup' ? '<div id="tx-pickup"></div>' : '';
+  let h = (data.status === 'Ready for Pickup' || data.pickup_open === true) ? '<div id="tx-pickup"></div>' : '';
   const pp = data.payplan;
   if (pp && pp.next_due) {
     const late = pp.next_due < new Date().toISOString().slice(0,10);
@@ -707,7 +707,7 @@ async function _trackPickup(data) {
     const draw = (editing) => {
       if (cur && !editing) { box.innerHTML = `<div class="tx-card"><div class="tx-h">Your pickup time</div><div class="tx-t"><b>${_trackEsc(_trackDate(cur.date))} at ${_trackEsc(cur.time)}</b></div><div class="tx-t">The car will be ready for you then.</div><button type="button" class="tx-btn ghost" id="pkChg">Change the time</button></div>`; document.getElementById('pkChg').onclick = () => draw(true); return; }
       const times = []; for (let m = o; m + step <= c; m += step) { const hh = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); const full = (holds[selDay + ' ' + hh] || 0) >= cap, past = selDay === todayIso && m < nowMin; if (!past) times.push({ hh, full }); }
-      box.innerHTML = `<div class="tx-card"><div class="tx-h">Your car is ready — choose a pickup time</div><div class="tx-sub">Pick a day and a time that suits you. Slots that are full are greyed out.</div>
+      box.innerHTML = `<div class="tx-card"><div class="tx-h">${data.status === 'Ready for Pickup' ? 'Your car is ready — choose a pickup time' : 'Choose your pickup time'}</div><div class="tx-sub">Pick a day and a time that suits you. Slots that are full are greyed out.</div>
         <div class="tx-chips" role="group" aria-label="Day">${days.map(d => `<button type="button" class="tx-chip ${d.iso === selDay ? 'on' : ''}" data-d="${d.iso}">${_trackEsc(d.dt.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }))}</button>`).join('')}</div>
         <div class="tx-chips" role="group" aria-label="Time" style="margin-top:8px">${times.length ? times.map(x => `<button type="button" class="tx-chip ${x.hh === selTime ? 'on' : ''}" data-t="${x.hh}" ${x.full ? 'disabled' : ''}>${x.hh}</button>`).join('') : '<span class="tx-t">No more slots today — please choose another day.</span>'}</div>
         <input id="pkName" class="tx-in" maxlength="60" placeholder="Who is collecting? (optional)" value="${_trackEsc((cur && cur.name) || '')}">
