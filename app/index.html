@@ -25538,7 +25538,7 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
     const w = WR(); let added = 0;
     const have = new Set(WS.items.map(x => x.key));
     (D.invoices || []).forEach(inv => {
-      if (!inv || inv.is_estimate || inv.status === 'Cancelled' || inv.status === 'Draft') return;
+      if (!inv || inv.is_estimate || inv.status === 'Cancelled' || inv.status === 'Draft' || inv.service === 'Service plan') return;   // a prepaid plan is not work done
       const start = inv.issue_date || (inv.created_at || '').slice(0, 10); if (!start) return;
       const base = { invoice_id: inv.id, invoice_no: inv.number || '', customer: (inv.customer && inv.customer.name) || '', phone: ((() => { try { return _invPhone(inv); } catch (_) { return ''; } })()), plate: (inv.vehicle && inv.vehicle.plate) || '', vehicle: [inv.vehicle && inv.vehicle.make, inv.vehicle && inv.vehicle.model].filter(Boolean).join(' '), start, claims: [] };
       (inv.lines || []).forEach((l, i) => {
@@ -26150,6 +26150,416 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
   // opening Settings from the menu starts at the list of sections
   const _st = window.switchTab;
   if (typeof _st === 'function') window.switchTab = function (tab) { if (tab === 'settings' && typeof currentTab !== 'undefined' && currentTab !== 'settings') { open = ''; try { sessionStorage.removeItem('gp_set_cat'); } catch (_) {} } return _st.apply(this, arguments); };
+})();
+</script>
+<script>
+// ═════════════════════════════════════════════════════════════════════════════
+//  SERVICE PLANS (memberships) · BIG-SCREEN JOB BOARD · STOCKER MODE (shelf barcodes)
+//  Each can be switched off under Settings → Extra features.
+// ═════════════════════════════════════════════════════════════════════════════
+(function () {
+  const esc = s => escapeHtml(String(s == null ? '' : s));
+  const S = () => (D.settings || (D.settings = {}));
+  const g = id => document.getElementById(id);
+  const val = id => (g(id) ? g(id).value : '');
+  const today = () => todayStr();
+  const dmy = iso => { try { return new Date(iso + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); } catch (_) { return iso || ''; } };
+  const cur = () => { try { return _cur(); } catch (_) { return ''; } };
+  const money = n => cur() + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  const SVG = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const ON = () => Object.assign({ plans: true, board: true, stocker: true }, S().gp3 || {});
+  const inp = 'width:100%;padding:10px 12px;border-radius:9px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:14px';
+
+  // ───────── tab plumbing ─────────
+  const TABS = [];
+  function addTab(id, label, svg, roles, enabled, draw) {
+    try {
+      roles.forEach(r => { if (DEFAULT_ROLE_PERMS[r] && !DEFAULT_ROLE_PERMS[r].includes(id)) DEFAULT_ROLE_PERMS[r].push(id); });
+      if (!ALL_TABS.some(t => t.id === id)) ALL_TABS.push({ id, label });
+      TAB_TITLES[id] = label;
+    } catch (e) { console.warn('[tab perms]', id, e); }
+    const base = window.canSee;
+    const can = () => { try { return enabled() && !isChainHQMode() && base(id); } catch (_) { return false; } };
+    window.canSee = function (t) { return t === id ? can() : base.apply(this, arguments); };
+    TABS.push({ id, label, svg, can, draw });
+  }
+  function ensureUi() {
+    TABS.forEach(T => {
+      const nav = document.querySelector(`.snav[data-tab="${T.id}"]`), panel = g('tab-' + T.id);
+      if (!T.can()) { if (nav) nav.remove(); if (panel) panel.remove(); return; }
+      if (!nav) {
+        const after = document.querySelector(`.snav[data-tab="${T.id === 'stocker' ? 'inventory' : T.id === 'board' ? 'queue' : 'customers'}"]`) || document.querySelector('.snav[data-tab="jobs"]');
+        if (after) { const b = document.createElement('button'); b.className = 'snav'; b.dataset.tab = T.id; b.onclick = () => switchTab(T.id); b.innerHTML = SVG(T.svg) + esc(T.label) + `<span id="${T.id}Badge" style="margin-left:auto;display:none;min-width:18px;height:18px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:700;align-items:center;justify-content:center;padding:0 5px"></span>`; after.after(b); }
+      }
+      if (!panel) { const host = g('tab-workload') && g('tab-workload').parentNode; if (host) { const d = document.createElement('div'); d.className = 'tab-panel'; d.id = 'tab-' + T.id; host.appendChild(d); } }
+    });
+  }
+  const _rsv = window.renderSidebarVisibility;
+  if (typeof _rsv === 'function') window.renderSidebarVisibility = function () { const r = _rsv.apply(this, arguments); try { ensureUi(); } catch (e) { console.warn('[gp3 ui]', e); } return r; };
+  const _st = window.switchTab;
+  if (typeof _st === 'function') window.switchTab = function (tab) { const r = _st.apply(this, arguments); const T = TABS.find(x => x.id === tab); if (T) T.draw(); return r; };
+  const setBadge = (id, n) => { const b = g(id + 'Badge'); if (b) { b.textContent = n; b.style.display = n ? 'inline-flex' : 'none'; } };
+
+  addTab('plans', 'Service plans', '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 10h18M7 15h4"/>', ['manager', 'service_advisor', 'receptionist'], () => ON().plans, () => drawPlans());
+  addTab('board', 'Job board', '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>', ['manager', 'floor_manager', 'service_advisor', 'receptionist'], () => ON().board, () => drawBoardTab());
+  addTab('stocker', 'Stocker', '<path d="M3 5v14M7 5v14M10 5v14M14 5v14M17 5v14M21 5v14"/>', ['manager', 'parts_dept'], () => ON().stocker, () => drawStocker());
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  1 · SERVICE PLANS
+  //  settings.service_plans = the plans you sell · wsSave('memberships') = who has bought one and the visits used
+  // ═══════════════════════════════════════════════════════════════════════════
+  const MS = { items: [], loaded: false, unsub: null, q: '', f: 'active' };
+  const templates = () => (S().service_plans || []);
+  async function loadPlans() {
+    if (MS.loaded) return;
+    MS.items = await wsLoad('memberships'); MS.loaded = true;
+    try { if (!MS.unsub) MS.unsub = wsCol('memberships').doc('data').onSnapshot(s => { if (s.metadata.hasPendingWrites) return; MS.items = (s.exists && s.data().items) || []; badge(); if (currentTab === 'plans') drawPlans(); }); } catch (_) {}
+  }
+  const savePlans = () => wsSave('memberships', MS.items);
+  const addMonths = (iso, m) => { const d = new Date(iso + 'T12:00:00'), day = d.getDate(); d.setMonth(d.getMonth() + Math.floor(m)); if (d.getDate() < day) d.setDate(0); d.setDate(d.getDate() + Math.round((m % 1) * 30.4)); return d.toISOString().slice(0, 10); };
+  const daysTo = iso => Math.round((new Date(iso + 'T12:00:00') - new Date(today() + 'T12:00:00')) / 86400000);
+  function info(m) {
+    const used = (m.uses || []).length, left = Math.max(0, m.visits - used);
+    const state = m.cancelled ? 'cancelled' : m.start > today() ? 'upcoming' : m.end < today() ? 'expired' : left === 0 ? 'used' : 'active';
+    const gap = m.months / Math.max(1, m.visits), last = used ? m.uses[used - 1].at.slice(0, 10) : m.start;
+    let due = state === 'active' ? addMonths(last, gap) : '';
+    if (due && due > m.end) due = m.end;
+    return { used, left, state, due, isDue: !!due && daysTo(due) <= 14, expiring: state === 'active' && daysTo(m.end) <= 30 };
+  }
+  const badge = () => setBadge('plans', MS.items.filter(m => info(m).isDue).length);
+  async function drawPlans() {
+    const p = g('tab-plans'); if (!p) return;
+    if (!MS.loaded) { p.innerHTML = '<div class="empty-state"><p>Loading…</p></div>'; await loadPlans(); }
+    const rows = MS.items.map(m => Object.assign({ m }, info(m)));
+    const filters = { active: x => x.state === 'active' || x.state === 'upcoming', due: x => x.isDue, expiring: x => x.expiring, ended: x => ['expired', 'used', 'cancelled'].includes(x.state), all: () => true };
+    const q = MS.q.trim().toLowerCase();
+    const list = rows.filter(filters[MS.f]).filter(x => !q || [x.m.customer, x.m.plate, x.m.phone, x.m.plan_name].join(' ').toLowerCase().includes(q)).sort((a, b) => String(a.due || a.m.end).localeCompare(String(b.due || b.m.end)));
+    const chip = (k, t) => `<button type="button" class="mini-btn" onclick="spFilter('${k}')" style="${MS.f === k ? 'border-color:var(--acc);color:var(--acc2)' : ''}">${t} <b>${rows.filter(filters[k]).length}</b></button>`;
+    const STATE = { active: ['Active', 'var(--teal)'], upcoming: ['Starts later', 'var(--faint)'], expired: ['Expired', 'var(--red)'], used: ['All visits used', 'var(--faint)'], cancelled: ['Cancelled', 'var(--red)'] };
+    badge();
+    p.innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px"><div><h2 style="margin:0">Service plans</h2><div style="color:var(--faint);font-size:13px;margin-top:3px">Sell prepaid visits or annual maintenance, count them off and remind members.</div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="mini-btn" type="button" onclick="spTemplates()">Plans &amp; prices</button>${rows.some(x => x.isDue) ? '<button class="mini-btn" type="button" onclick="spRemindDue()">Remind everyone due</button>' : ''}<button class="add-btn" type="button" onclick="spSell()">+ Sell a plan</button></div></div>
+      <input id="spQ" type="search" value="${esc(MS.q)}" placeholder="Search name, plate, phone or plan…" oninput="spSearch(this.value)" style="${inp};margin-bottom:10px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${chip('active', 'Active')}${chip('due', 'Visit due')}${chip('expiring', 'Ending in 30 days')}${chip('ended', 'Ended')}${chip('all', 'All')}</div>
+      ${list.length ? list.map(x => { const m = x.m, st = STATE[x.state]; return `<div style="border:1px solid var(--brd);border-radius:12px;padding:12px 14px;margin-bottom:8px;display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap;align-items:center">
+        <div style="min-width:220px;flex:1"><div style="font-weight:700">${m.plate ? '<span class="plate">' + esc(m.plate) + '</span> ' : ''}${esc(m.customer)}</div>
+          <div style="font-size:12.5px;color:var(--dim);margin-top:3px">${esc(m.plan_name)} · ${esc(dmy(m.start))} → ${esc(dmy(m.end))} · <b style="color:${st[1]}">${st[0]}</b></div>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12.5px"><span style="flex:0 0 120px;height:7px;border-radius:4px;background:var(--bg2);overflow:hidden"><i style="display:block;height:100%;width:${Math.min(100, 100 * x.used / m.visits)}%;background:var(--acc)"></i></span><span>${x.used} of ${m.visits} visits used</span>${x.due ? `<span style="color:${x.isDue ? 'var(--acc2)' : 'var(--faint)'};font-weight:${x.isDue ? 700 : 400}">· next due ${esc(dmy(x.due))}</span>` : ''}</div></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${x.state === 'active' ? `<button class="mini-btn good" type="button" onclick="spUse('${esc(m.id)}')">Use a visit</button><button class="mini-btn" type="button" onclick="spRemind('${esc(m.id)}')">Remind</button>` : ''}<button class="mini-btn" type="button" onclick="spDetails('${esc(m.id)}')">Details</button></div></div>`; }).join('') : `<div class="empty-state"><p>${MS.items.length ? 'Nothing matches.' : templates().length ? 'No members yet. Press “Sell a plan”.' : 'Start with “Plans &amp; prices” to describe what you sell, then “Sell a plan”.'}</p></div>`}`;
+  }
+  window.spFilter = k => { MS.f = k; drawPlans(); };
+  window.spSearch = v => { MS.q = v; clearTimeout(window._spT); window._spT = setTimeout(async () => { await drawPlans(); const q = g('spQ'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }, 200); };
+  const getM = id => MS.items.find(x => x.id === id);
+
+  window.spTemplates = () => {
+    const list = templates();
+    _openSubModal({ title: 'Plans & prices', bodyHtml: `${list.map(t => `<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;border:1px solid var(--brd);border-radius:10px;padding:10px 12px;margin-bottom:8px"><div><b>${esc(t.name)}</b><div style="font-size:12.5px;color:var(--faint)">${t.visits} visits over ${t.months} months · ${money(t.price)}${t.includes ? ' · ' + esc(t.includes) : ''}</div></div><button type="button" class="mini-btn danger" onclick="spTplDel('${esc(t.id)}')">Remove</button></div>`).join('') || '<div style="color:var(--faint);font-size:13px;margin-bottom:10px">No plans yet.</div>'}
+      <div style="border-top:1px solid var(--brd);padding-top:12px;margin-top:6px"><div style="font-weight:700;margin-bottom:8px">Add a plan</div>
+        <div class="f-grp"><label>Name</label><input id="spN" placeholder="e.g. Annual care — 3 services" maxlength="80"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px"><div class="f-grp"><label>Visits</label><input id="spV" type="number" min="1" max="60" value="3"></div><div class="f-grp"><label>Valid (months)</label><input id="spMo" type="number" min="1" max="120" value="12"></div><div class="f-grp"><label>Price (${esc(cur().trim())})</label><input id="spP" type="number" min="0" step="any"></div></div>
+        <div class="f-grp"><label>What's included</label><input id="spI" placeholder="Oil &amp; filter, 20-point check, wash" maxlength="200"></div>
+        <button type="button" class="add-btn" onclick="spTplAdd()">Add plan</button></div>`, footHtml: '<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal();switchTab(\'plans\')">Close</button>' });
+  };
+  window.spTplAdd = async () => {
+    const name = val('spN').trim(), visits = Math.round(+val('spV')), months = Math.round(+val('spMo')), price = Number(val('spP'));
+    if (!name) return showToast('Give the plan a name', 'bad'); if (!(visits >= 1) || !(months >= 1)) return showToast('Visits and months must be 1 or more', 'bad'); if (val('spP') === '' || !(price >= 0)) return showToast('Enter the price', 'bad');
+    S().service_plans = templates().concat([{ id: uid('sp'), name, visits, months, price, includes: val('spI').trim() }]);
+    try { await wsSaveSettings(); } catch (e) { return showToast('Could not save: ' + (e.message || e), 'bad'); }
+    spTemplates();
+  };
+  window.spTplDel = async id => { if (!(await customConfirm('Remove this plan from the price list? Members who already bought it keep it.', { title: 'Remove plan', okLabel: 'Remove' }))) return; S().service_plans = templates().filter(t => t.id !== id); await wsSaveSettings(); spTemplates(); };
+
+  window.spSell = () => {
+    if (!templates().length) return spTemplates();
+    const opts = [];
+    (D.customers || []).forEach(c => { const vs = c.vehicles && c.vehicles.length ? c.vehicles : [{ plate: c.plate || '' }]; vs.forEach(v => opts.push({ label: `${c.name}${v.plate ? ' · ' + v.plate : ''}`, name: c.name, phone: c.phone || '', email: c.email || '', plate: v.plate || '' })); });
+    window._spCust = opts;
+    openModal({ title: 'Sell a service plan', saveLabel: 'Sell plan', body: `
+      <div class="f-grp"><label>Plan</label><select id="sellT">${templates().map(t => `<option value="${esc(t.id)}">${esc(t.name)} — ${money(t.price)}</option>`).join('')}</select></div>
+      <div class="f-grp"><label>Existing customer (optional)</label><input id="sellC" list="sellCL" placeholder="Start typing a name or plate…" oninput="spPick(this.value)"><datalist id="sellCL">${opts.map(o => `<option value="${esc(o.label)}"></option>`).join('')}</datalist></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="f-grp"><label>Name</label><input id="sellN"></div><div class="f-grp"><label>Plate</label><input id="sellPl"></div><div class="f-grp"><label>Phone</label><input id="sellPh"></div><div class="f-grp"><label>Email</label><input id="sellE" type="email"></div>
+        <div class="f-grp"><label>Starts</label><input id="sellS" type="date" value="${today()}"></div><div class="f-grp"><label>Payment</label><select id="sellPay"><option value="Paid">Paid now</option><option value="Outstanding">To be paid</option></select></div></div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:6px"><input type="checkbox" id="sellInv" checked style="width:16px;height:16px"> Create an invoice for it</label>
+      <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="sellTax" ${_svcTaxable(undefined) ? 'checked' : ''} style="width:16px;height:16px"> Add tax to the price on that invoice</label>
+      <div class="f-err"></div>`,
+      onSave: async () => {
+        const t = templates().find(x => x.id === val('sellT')), name = val('sellN').trim(), start = val('sellS');
+        if (!t) throw new Error('Pick a plan'); if (!name) throw new Error('Enter the customer\'s name'); if (!start) throw new Error('Pick the start date'); if (!val('sellPl').trim()) throw new Error('Enter the car\'s plate — visits are counted per car');
+        await loadPlans();
+        const m = { id: uid('mem'), plan_id: t.id, plan_name: t.name, includes: t.includes || '', visits: t.visits, months: t.months, price: t.price, customer: name, phone: val('sellPh').trim(), email: val('sellE').trim(), plate: val('sellPl').trim().toUpperCase(), start, end: addMonths(start, t.months), uses: [], sold_at: nowStr(), sold_by: (currentWorker && currentWorker.name) || '' };
+        if (g('sellInv').checked) {
+          if (!isServiceAdvisorRole()) throw new Error('Only the Service Advisor or owner can create invoices — untick the invoice box.');
+          const inv = _blankInvoice(), paid = val('sellPay') === 'Paid';
+          inv.customer = { name, email: m.email, phone: m.phone, address: '' }; inv.vehicle = { plate: m.plate, model: '' }; inv.service = 'Service plan';
+          inv.charges = [{ name: `${t.name} — ${t.visits} visits, valid to ${dmy(m.end)}`, amount: t.price, taxable: g('sellTax').checked }];
+          inv.status = 'Issued'; inv.created_at = inv.updated_at = nowStr();
+          const total = _invoiceTotals(inv).roundOff; inv.payment_status = paid ? 'Paid' : 'Outstanding'; inv.amount_paid = paid ? total : 0; if (paid) inv.paid_at = nowStr();
+          D.invoices.push(inv); m.invoice_id = inv.id; m.invoice_no = inv.number;
+          await Promise.all([wsSave('invoices', D.invoices), wsSave('settings', [D.settings])]);
+        }
+        MS.items.push(m); await savePlans();
+        audit('plan-sold', `${t.name} · ${m.plate} · ${name}`, {}); closeModal(); showToast(`Plan sold${m.invoice_no ? ' · ' + m.invoice_no : ''}`, 'good'); drawPlans();
+      } });
+  };
+  window.spPick = v => { const o = (window._spCust || []).find(x => x.label === v); if (!o) return; g('sellN').value = o.name; g('sellPl').value = o.plate; g('sellPh').value = o.phone; g('sellE').value = o.email; };
+
+  window.spUse = id => {
+    const m = getM(id); if (!m) return; const i = info(m);
+    if (i.state !== 'active') return showToast('This plan is not active', 'bad');
+    const jobs = (D.jobs || []).filter(j => _plateNorm(j.plate) === _plateNorm(m.plate) && !(m.uses || []).some(u => u.job_id === j.id)).slice(-15).reverse();
+    openModal({ title: `Use a visit · ${m.plate}`, saveLabel: 'Record visit', body: `<div style="font-size:13.5px;color:var(--dim);margin-bottom:12px"><b style="color:var(--txt)">${esc(m.plan_name)}</b> — ${i.left} of ${m.visits} visits left.${m.includes ? '<br>Includes: ' + esc(m.includes) : ''}</div>
+      <div class="f-grp"><label>Date</label><input id="useD" type="date" value="${today()}" min="${esc(m.start)}" max="${today()}"></div>
+      <div class="f-grp"><label>Job card (optional)</label><select id="useJ"><option value="">— Not linked —</option>${jobs.map(j => `<option value="${esc(j.id)}">${esc((j.created_at || '').slice(0, 10))} · ${esc(j.type || 'Service')} · ${esc(j.status || '')}</option>`).join('')}</select></div>
+      <div class="f-grp"><label>Note</label><input id="useN" maxlength="200"></div><div style="font-size:12px;color:var(--faint)">This counts the visit only. Don't charge again for the included work on that job's invoice.</div><div class="f-err"></div>`,
+      onSave: async () => {
+        const d = val('useD'); if (!d || d < m.start || d > m.end) throw new Error('Pick a date inside the plan period'); if (info(m).left < 1) throw new Error('No visits left');
+        (m.uses = m.uses || []).push({ at: d, job_id: val('useJ'), note: val('useN').trim(), by: (currentWorker && currentWorker.name) || '' });
+        m.uses.sort((a, b) => a.at.localeCompare(b.at));
+        try { await savePlans(); } catch (e) { m.uses.pop(); throw e; }
+        audit('plan-visit', `${m.plan_name} · ${m.plate}`, {}); closeModal(); showToast(`Visit recorded — ${info(m).left} left`, 'good'); drawPlans();
+      } });
+  };
+  const remindText = m => { const i = info(m); return `Hi ${String(m.customer).split(' ')[0]}, your ${m.plan_name} plan at ${S().workshop_name || 'our workshop'} for ${m.plate} has ${i.left} visit${i.left === 1 ? '' : 's'} left, valid until ${dmy(m.end)}.${i.due ? ` Your next service is due around ${dmy(i.due)}.` : ''} Reply to book a time.`; };
+  async function noteReminded(m) { m.reminded_at = nowStr(); try { await savePlans(); } catch (_) {} }
+  window.spRemind = id => {
+    const m = getM(id); if (!m) return; const t = remindText(m), d = _waDigits(m.phone);
+    _openSubModal({ title: `Remind · ${m.customer}`, bodyHtml: `<pre style="white-space:pre-wrap;font:13px/1.55 var(--fb);background:var(--bg2);border-radius:9px;padding:12px;margin:0 0 12px">${esc(t)}</pre>${m.reminded_at ? `<div style="font-size:12px;color:var(--faint);margin-bottom:10px">Last reminded ${esc(String(m.reminded_at).slice(0, 10))}</div>` : ''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${d ? `<a class="mini-btn good" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${d}?text=${encodeURIComponent(t)}" onclick="spReminded('${esc(m.id)}')">WhatsApp</a>` : ''}${m.email ? `<a class="mini-btn" style="text-decoration:none" href="mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent('Your service plan')}&body=${encodeURIComponent(t)}" onclick="spReminded('${esc(m.id)}')">Email</a>` : ''}<button type="button" class="mini-btn" onclick="spCopy('${esc(m.id)}')">Copy message</button></div>
+      ${!d && !m.email ? '<div style="font-size:12.5px;color:var(--red);margin-top:8px">No phone or email on this membership.</div>' : ''}`, footHtml: '<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Close</button>' });
+  };
+  window.spReminded = id => { const m = getM(id); if (m) noteReminded(m); };
+  window.spCopy = id => { const m = getM(id); if (m) navigator.clipboard.writeText(remindText(m)).then(() => { noteReminded(m); showToast('Copied', 'good'); }).catch(() => showToast('Copy failed — select the text', 'bad')); };
+  window.spRemindDue = () => {
+    const due = MS.items.filter(m => info(m).isDue);
+    _openSubModal({ title: `Visits due · ${due.length}`, bodyHtml: `<div style="font-size:12.5px;color:var(--faint);margin-bottom:10px">Members whose next visit is due within 14 days. Send each one a reminder.</div>${due.map(m => `<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;border-top:1px solid var(--brd);padding:9px 0"><div><b>${esc(m.customer)}</b> <span class="plate">${esc(m.plate)}</span><div style="font-size:12px;color:var(--faint)">due ${esc(dmy(info(m).due))}${m.reminded_at ? ' · reminded ' + esc(String(m.reminded_at).slice(0, 10)) : ''}</div></div><button type="button" class="mini-btn" onclick="spRemind('${esc(m.id)}')">Remind</button></div>`).join('')}`, footHtml: '<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Close</button>' });
+  };
+  window.spDetails = id => {
+    const m = getM(id); if (!m) return; const i = info(m);
+    _openSubModal({ title: `${m.plan_name} · ${m.plate}`, bodyHtml: `<div style="font-size:13.5px;line-height:1.7;color:var(--dim)"><b style="color:var(--txt)">${esc(m.customer)}</b>${m.phone ? ' · ' + esc(m.phone) : ''}<br>${esc(dmy(m.start))} → ${esc(dmy(m.end))} · ${money(m.price)}${m.invoice_no ? ' · Invoice ' + esc(m.invoice_no) : ''}${m.includes ? '<br>Includes: ' + esc(m.includes) : ''}</div>
+      <div style="font-weight:700;margin:12px 0 6px">Visits (${i.used} of ${m.visits})</div>${(m.uses || []).map((u, k) => `<div style="display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--brd);padding:8px 0;font-size:13px"><span>${esc(dmy(u.at))}${u.note ? ' · ' + esc(u.note) : ''}${u.by ? ' · ' + esc(u.by) : ''}</span><button type="button" class="mini-btn" onclick="spUndoUse('${esc(m.id)}',${k})">Undo</button></div>`).join('') || '<div style="font-size:13px;color:var(--faint)">None yet.</div>'}`,
+      footHtml: `${m.cancelled ? '' : `<button class="fbtn fbtn-danger" onclick="spCancel('${esc(m.id)}')">Cancel plan</button>`}<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Close</button>` });
+  };
+  window.spUndoUse = async (id, k) => { const m = getM(id); if (!m) return; if (!(await customConfirm('Give this visit back to the member?', { title: 'Undo visit', okLabel: 'Undo', danger: false }))) return; m.uses.splice(k, 1); await savePlans(); drawPlans(); spDetails(id); };
+  window.spCancel = async id => { const m = getM(id); if (!m) return; if (!(await customConfirm('Cancel this plan? Any refund is handled separately (issue a credit note on its invoice).', { title: 'Cancel plan', okLabel: 'Cancel plan' }))) return; m.cancelled = nowStr(); await savePlans(); audit('plan-cancelled', `${m.plan_name} · ${m.plate}`, {}); closeSubModal(); drawPlans(); };
+  // opening a job card for a member's car says so
+  const _ojf = window.openJobForm;
+  if (typeof _ojf === 'function') window.openJobForm = function (id) {
+    const r = _ojf.apply(this, arguments);
+    try { const j = (D.jobs || []).find(x => x.id === id); if (j && ON().plans && MS.loaded) { const m = MS.items.find(x => _plateNorm(x.plate) === _plateNorm(j.plate) && info(x).state === 'active'); if (m) showToast(`★ Member: ${m.plan_name} — ${info(m).left} visit${info(m).left === 1 ? '' : 's'} left`, 'good'); } } catch (_) {}
+    return r;
+  };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  2 · BIG-SCREEN JOB BOARD  (open with ?board=1 on a TV)
+  // ═══════════════════════════════════════════════════════════════════════════
+  const BD = { timer: null, lock: null, page: 0, tick: 0 };
+  const boardNames = () => { try { return localStorage.getItem('gp_board_names') === '1'; } catch (_) { return false; } };
+  function drawBoardTab() {
+    const p = g('tab-board'); if (!p) return;
+    p.innerHTML = `<h2 style="margin:0 0 6px">Job board</h2><div style="color:var(--faint);font-size:13.5px;max-width:620px;line-height:1.6;margin-bottom:16px">A full-screen view for a TV on the workshop wall: every bay, who is working on what, and which cars are waiting for parts or approval. It updates by itself. To open it directly on the TV, add <b>?board=1</b> to the app's address.</div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:13.5px;margin-bottom:14px"><input type="checkbox" ${boardNames() ? 'checked' : ''} onchange="try{localStorage.setItem('gp_board_names',this.checked?'1':'0')}catch(_){}" style="width:17px;height:17px"> Show customer names (leave off if customers can see the screen)</label>
+      <button type="button" class="add-btn" onclick="gpBoardOpen()">Open the big screen</button>`;
+  }
+  const bookingOf = j => (D.bookings || []).find(b => b.id === j.booking_id) || {};
+  const carOf = (j, b) => [b.make || j.make, b.model || j.model].filter(Boolean).join(' ');
+  const whoOf = j => (j.mechanics && j.mechanics.length ? j.mechanics : [j.mechanic]).filter(Boolean).join(', ');
+  const openJobs = () => (D.jobs || []).filter(j => !j.hidden_at && !['Delivered', 'Cancelled'].includes(j.status || ''));
+  function waitingParts(j) {
+    const out = [];
+    (D.parts_requests || []).filter(r => r.job_id === j.id).forEach(r => _prRequestItems(r).forEach(it => { if (it.status === 'Pending' || it.status === 'Ordered') out.push(`${it.name}${it.qty > 1 ? ' ×' + it.qty : ''}${it.status === 'Ordered' ? ' (ordered)' : ''}`); }));
+    return out;
+  }
+  const waitingApproval = j => j.status === 'Estimate Sent' || !!j.awaiting_new_approval;
+  function boardData() {
+    const jobs = openJobs();
+    const bays = (D.bays || []).slice().sort((a, b) => String(a.type || '').localeCompare(String(b.type || '')) || String(a.num || '').localeCompare(String(b.num || ''), undefined, { numeric: true }));
+    const approval = jobs.filter(waitingApproval);
+    const parts = jobs.filter(j => !['Ready for Pickup', 'Washing'].includes(j.status) && (['Parts Ordered', 'Parts Not Available'].includes(j.status) || waitingParts(j).length));
+    const ready = jobs.filter(j => j.status === 'Ready for Pickup' || j.status === 'Washing');
+    const queue = (D.queue || []).map(q => (D.bookings || []).find(b => b.id === q.booking_id) || q).filter(Boolean);
+    return { jobs, bays, approval, parts, ready, queue };
+  }
+  function paintBoard() {
+    const el = g('gpBoard'); if (!el) return;
+    const d = boardData(), names = boardNames();
+    const stCls = s => s === 'In Progress' ? '#2fd47a' : /Parts/.test(s) ? '#ffb84c' : /Estimate/.test(s) ? '#b48cff' : s === 'Ready for Pickup' ? '#3fd0ff' : '#9fb0c6';
+    const bayCards = d.bays.map(bay => {
+      const j = d.jobs.find(x => x.booking_id && x.booking_id === bay.booking_id), b = (D.bookings || []).find(x => x.id === bay.booking_id) || {};
+      const busy = !!(bay.booking_id || bay.plate);
+      const flag = j && waitingApproval(j) ? '<div class="bf" style="background:#3a2a5e;color:#d9c8ff">WAITING FOR APPROVAL</div>' : j && d.parts.includes(j) ? '<div class="bf" style="background:#4a3410;color:#ffd48a">WAITING FOR PARTS</div>' : '';
+      return `<div class="bay ${busy ? '' : 'free'}"><div class="bh"><span>${esc((bay.type ? bay.type + ' · ' : '') + 'Bay ' + (bay.num || ''))}</span>${j ? `<span style="color:${stCls(j.status)}">● ${esc(j.status || '')}</span>` : ''}</div>
+        ${busy ? `<div class="pl">${esc(bay.plate || b.plate || '')}</div><div class="car">${esc(carOf(j || {}, b) || (j && j.type) || b.service || '')}${names && (b.cust_name || (j && j.cust_name)) ? ' · ' + esc(b.cust_name || j.cust_name) : ''}</div><div class="who">${j && whoOf(j) ? '👤 ' + esc(whoOf(j)) : '<span style="color:#ffb84c">No one assigned</span>'}</div>${flag}` : `<div class="pl dim">${bay.status && bay.status !== 'available' ? esc(bay.status) : 'FREE'}</div>`}</div>`;
+    }).join('');
+    const col = (title, color, list, line) => {
+      const per = Math.max(3, Math.floor((window.innerHeight * 0.34) / 62)), pages = Math.max(1, Math.ceil(list.length / per)), pg = BD.page % pages;
+      return `<div class="col"><h3 style="color:${color}">${title} <b>${list.length}</b>${pages > 1 ? `<small>${pg + 1}/${pages}</small>` : ''}</h3>${list.slice(pg * per, pg * per + per).map(line).join('') || '<div class="none">None</div>'}</div>`;
+    };
+    const row = (plate, a, b) => `<div class="row"><b>${esc(plate || '—')}</b><span>${a}${b ? `<small>${b}</small>` : ''}</span></div>`;
+    const nm = j => names && j.cust_name ? esc(j.cust_name) + ' · ' : '';
+    el.querySelector('.bd-body').innerHTML = `<div class="bays">${bayCards || '<div class="none">No bays set up yet — add them on the Bays tab.</div>'}</div><div class="cols">
+      ${col('Waiting for approval', '#c3a6ff', d.approval, j => row(j.plate, nm(j) + esc(carOf(j, bookingOf(j)) || j.type || ''), j.estimate_sent_at ? 'sent ' + esc(String(j.estimate_sent_at).slice(5, 16)) : ''))}
+      ${col('Waiting for parts', '#ffb84c', d.parts, j => row(j.plate, esc(waitingParts(j).slice(0, 2).join(', ') || j.status), whoOf(j) ? esc(whoOf(j)) : ''))}
+      ${col('Washing / ready', '#3fd0ff', d.ready, j => row(j.plate, nm(j) + esc(j.status), j.pickup_date ? 'pickup ' + esc(j.pickup_date.slice(5)) + ' ' + esc(j.pickup_time || '') : ''))}
+      ${col('In the queue', '#9fb0c6', d.queue, b => row(b.plate, esc(b.service || ''), names && b.cust_name ? esc(b.cust_name) : ''))}</div>`;
+    el.querySelector('.bd-clock').textContent = new Date().toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+    el.querySelector('.bd-count').textContent = `${d.bays.filter(b => b.booking_id || b.plate).length}/${d.bays.length} bays busy · ${d.jobs.length} open job${d.jobs.length === 1 ? '' : 's'}${navigator.onLine === false ? ' · OFFLINE — may be out of date' : ''}`;
+  }
+  async function keepAwake() { try { if (navigator.wakeLock && g('gpBoard') && !document.hidden) BD.lock = await navigator.wakeLock.request('screen'); } catch (_) {} }
+  const onKey = e => { if (e.key === 'Escape') gpBoardClose(); };
+  window.gpBoardOpen = function () {
+    if (g('gpBoard')) return;
+    const el = document.createElement('div'); el.id = 'gpBoard';
+    el.innerHTML = `<style>#gpBoard{position:fixed;inset:0;z-index:100000;background:#080b10;color:#eef3fa;display:flex;flex-direction:column;font-family:var(--fb);padding:1.6vh 1.4vw;overflow:hidden}
+      #gpBoard header{display:flex;align-items:center;gap:1.5vw;margin-bottom:1.4vh}#gpBoard header h1{margin:0;font-size:clamp(18px,2.4vw,42px);font-family:var(--fd)}#gpBoard .bd-count{color:#9fb0c6;font-size:clamp(12px,1.2vw,22px)}#gpBoard .bd-clock{margin-left:auto;font-size:clamp(16px,2vw,36px);font-weight:700}
+      #gpBoard button{background:#151b26;color:#eef3fa;border:1px solid #2b3648;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+      #gpBoard .bd-body{flex:1;display:flex;flex-direction:column;gap:1.6vh;min-height:0}
+      #gpBoard .bays{display:grid;grid-template-columns:repeat(auto-fit,minmax(max(220px,19vw),1fr));gap:.8vw;overflow:auto;flex:1.2;align-content:start}
+      #gpBoard .bay{background:#121824;border:1px solid #27324a;border-radius:14px;padding:1.2vh 1vw}#gpBoard .bay.free{opacity:.45;border-style:dashed}
+      #gpBoard .bh{display:flex;justify-content:space-between;gap:8px;font-size:clamp(11px,1vw,18px);color:#9fb0c6;font-weight:700}
+      #gpBoard .pl{font-family:var(--fd);font-weight:800;font-size:clamp(20px,2.4vw,44px);margin:.4vh 0}#gpBoard .pl.dim{color:#6c7b92}
+      #gpBoard .car,#gpBoard .who{font-size:clamp(12px,1.15vw,21px)}#gpBoard .car{color:#b9c6da}#gpBoard .who{margin-top:.4vh;font-weight:700}
+      #gpBoard .bf{display:inline-block;margin-top:.8vh;border-radius:6px;padding:3px 9px;font-weight:800;font-size:clamp(10px,.9vw,16px)}
+      #gpBoard .cols{display:grid;grid-template-columns:repeat(4,1fr);gap:.8vw;flex:1;min-height:0}
+      #gpBoard .col{background:#0f141d;border:1px solid #222c3d;border-radius:14px;padding:1vh .9vw;overflow:hidden}
+      #gpBoard .col h3{margin:0 0 .8vh;font-size:clamp(13px,1.3vw,24px);display:flex;gap:8px;align-items:baseline}#gpBoard .col h3 small{margin-left:auto;color:#6c7b92;font-weight:400}
+      #gpBoard .row{display:flex;gap:.8vw;border-top:1px solid #1d2636;padding:.7vh 0;align-items:baseline}#gpBoard .row b{font-size:clamp(14px,1.35vw,25px);font-family:var(--fd);white-space:nowrap}#gpBoard .row span{font-size:clamp(11px,1vw,18px);color:#c4d0e2;min-width:0}#gpBoard .row small{display:block;color:#7f90aa}
+      #gpBoard .none{color:#5f6e86;font-size:clamp(12px,1.1vw,20px)}
+      @media(max-width:900px){#gpBoard{overflow:auto}#gpBoard .bd-body{flex:none}#gpBoard .cols{grid-template-columns:1fr}}</style>
+      <header><h1>${esc(S().workshop_name || 'Workshop')}</h1><span class="bd-count"></span><span class="bd-clock"></span><button type="button" onclick="gpBoardFull()">Full screen</button><button type="button" onclick="gpBoardClose()">Exit</button></header><div class="bd-body"></div>`;
+    document.body.appendChild(el);
+    BD.page = 0; BD.tick = 0; paintBoard();
+    BD.timer = setInterval(() => { if (++BD.tick % 2 === 0) BD.page++; try { paintBoard(); } catch (e) { console.warn('[board]', e); } }, 5000);
+    document.addEventListener('keydown', onKey); document.addEventListener('visibilitychange', keepAwake); keepAwake();
+  };
+  window.gpBoardFull = () => { const el = g('gpBoard'); if (document.fullscreenElement) document.exitFullscreen(); else if (el && el.requestFullscreen) el.requestFullscreen().catch(() => showToast('Full screen is not available on this device', 'bad')); };
+  window.gpBoardClose = () => {
+    clearInterval(BD.timer); document.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', keepAwake);
+    try { BD.lock && BD.lock.release(); } catch (_) {} BD.lock = null;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    const el = g('gpBoard'); if (el) el.remove();
+  };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  3 · STOCKER MODE — a barcode sticker per shelf; scan it to see what is on the shelf
+  //  A shelf is an inventory item's "location". The sticker carries a short code derived from the shelf name,
+  //  so renaming a shelf means printing a new sticker.
+  // ═══════════════════════════════════════════════════════════════════════════
+  const shelfKey = n => String(n || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  function shelfCode(name) {
+    const k = shelfKey(name), A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const hash = seed => { let h = seed; for (let i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h; };
+    let out = '', a = hash(2166136261), b = hash(3335557771);
+    for (let i = 0; i < 4; i++) { out += A[a & 31]; a >>>= 5; }
+    for (let i = 0; i < 4; i++) { out += A[b & 31]; b >>>= 5; }
+    return 'SH-' + out;
+  }
+  function shelves() {
+    const m = new Map();
+    const add = n => { const k = shelfKey(n); if (!k) return; if (!m.has(k)) m.set(k, { name: String(n).trim().replace(/\s+/g, ' '), key: k, items: [] }); return m.get(k); };
+    (D.inventory || []).forEach(it => { const s = add(it.location); if (s) s.items.push(it); });
+    (S().shelves || []).forEach(add);
+    return [...m.values()].map(s => Object.assign(s, { code: shelfCode(s.name), units: s.items.reduce((n, i) => n + Number(i.qty || 0), 0) })).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  }
+  // Code 128 (set B) as SVG
+  const C128 = ('212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112').split(' ');
+  function code128(text, height) {
+    const vals = [104]; for (const ch of text) { const v = ch.charCodeAt(0) - 32; if (v < 0 || v > 94) throw new Error('Unsupported character'); vals.push(v); }
+    vals.push(vals.reduce((s, v, i) => s + v * (i || 1), 0) % 103, 106);
+    let x = 10, bars = '';
+    vals.forEach(v => [...C128[v]].forEach((w, i) => { const n = Number(w); if (i % 2 === 0) bars += `<rect x="${x}" y="0" width="${n}" height="${height}"/>`; x += n; }));
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${x + 10} ${height}" preserveAspectRatio="none" fill="#000">${bars}</svg>`;
+  }
+  const ST = { code: '' };
+  function drawStocker() {
+    const p = g('tab-stocker'); if (!p) return;
+    const list = shelves(), loose = (D.inventory || []).filter(i => !shelfKey(i.location)), sel = list.find(s => s.code === ST.code);
+    const itemRow = i => `<tr><td class="k">${esc(i.name)}${(i.supplier || i.vendor) ? `<div style="font-size:11.5px;color:var(--faint)">${esc(i.supplier || i.vendor)}</div>` : ''}</td><td style="text-align:right;font-weight:800;font-size:17px;color:${Number(i.qty || 0) <= Number(i.low_stock_threshold || 0) ? 'var(--red)' : 'var(--txt)'}">${esc(Number(i.qty || 0))} <span style="font-size:11px;font-weight:500;color:var(--faint)">${esc(i.unit || 'pcs')}</span></td><td style="text-align:right"><button type="button" class="mini-btn" onclick="skMove('${esc(i.id)}')">Move</button></td></tr>`;
+    p.innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px"><div><h2 style="margin:0">Stocker mode</h2><div style="color:var(--faint);font-size:13px;margin-top:3px">Scan a shelf sticker to see what is on it and how many.</div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="mini-btn" type="button" onclick="skAddShelf()">+ New shelf</button><button class="add-btn" type="button" onclick="skPrintDialog()">Print shelf stickers</button></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px"><input id="skScan" type="text" autocomplete="off" autocapitalize="characters" placeholder="Scan with a barcode scanner, or type a shelf name / code and press Enter" onkeydown="if(event.key==='Enter'){event.preventDefault();skLookup(this.value)}" style="${inp};flex:1;min-width:240px;font-size:16px"><button class="add-btn" type="button" onclick="skCamera()">📷 Scan with camera</button></div>
+      ${sel ? `<div class="card" style="padding:16px;margin-bottom:16px;border:2px solid var(--acc)"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline"><div style="font-family:var(--fd);font-size:24px;font-weight:800">${esc(sel.name)}</div><div style="color:var(--dim)"><b>${sel.items.length}</b> item${sel.items.length === 1 ? '' : 's'} · <b>${sel.units}</b> unit${sel.units === 1 ? '' : 's'}</div></div>
+        ${sel.items.length ? `<table class="list-tbl" style="margin-top:10px"><thead><tr><th>Item</th><th style="text-align:right">Quantity</th><th></th></tr></thead><tbody>${sel.items.slice().sort((a, b) => String(a.name).localeCompare(String(b.name))).map(itemRow).join('')}</tbody></table>` : '<div style="color:var(--faint);padding:14px 0">Nothing on this shelf.</div>'}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button type="button" class="mini-btn good" onclick="skPutHere()">+ Put an item on this shelf</button><button type="button" class="mini-btn" onclick="skPrint(['${esc(sel.code)}'],'big')">Print this sticker</button><button type="button" class="mini-btn" onclick="skClose()">Close</button></div></div>` : ''}
+      <div style="font-weight:700;margin:4px 0 8px">Shelves (${list.length})</div>
+      ${list.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px">${list.map(s => `<button type="button" onclick="skLookup('${esc(s.code)}')" style="text-align:left;background:var(--surf);border:1px solid ${s.code === ST.code ? 'var(--acc)' : 'var(--brd)'};border-radius:12px;padding:12px;color:var(--txt);cursor:pointer;font-family:var(--fb)"><b style="display:block">${esc(s.name)}</b><span style="font-size:12px;color:var(--faint)">${s.items.length} item${s.items.length === 1 ? '' : 's'} · ${s.units} units</span></button>`).join('')}</div>` : '<div class="empty-state"><p>No shelves yet. Give inventory items a location, or press “New shelf”.</p></div>'}
+      ${loose.length ? `<div style="margin-top:14px;font-size:12.5px;color:var(--faint)">${loose.length} inventory item${loose.length === 1 ? ' has' : 's have'} no shelf yet. Open a shelf and press “Put an item on this shelf”.</div>` : ''}`;
+    const i = g('skScan'); if (i && !('ontouchstart' in window)) i.focus();
+  }
+  window.skLookup = raw => {
+    const v = String(raw || '').trim(); if (!v) return;
+    const list = shelves(), hit = list.find(s => s.code === v.toUpperCase()) || list.find(s => s.key === shelfKey(v));
+    if (!hit) { showToast(/^SH-/i.test(v) ? 'That sticker does not match any shelf — was the shelf renamed? Print a new one.' : 'No shelf with that name or code', 'bad'); const i = g('skScan'); if (i) i.select(); return; }
+    ST.code = hit.code; drawStocker();
+  };
+  window.skClose = () => { ST.code = ''; drawStocker(); };
+  window.skCamera = () => openScanner('shelf', code => { closeScanner(); skLookup(code); }, 'Scan a shelf sticker');
+  window.skAddShelf = async () => {
+    const n = ((await customPrompt('Name of the shelf, rack or bin', { title: 'New shelf', placeholder: 'e.g. Rack 3, Bin B', okLabel: 'Add', required: true })) || '').trim().slice(0, 60); if (!n) return;
+    if (!shelves().some(s => s.key === shelfKey(n))) { S().shelves = (S().shelves || []).concat([n]); try { await wsSaveSettings(); } catch (e) { return showToast('Could not save: ' + (e.message || e), 'bad'); } }
+    ST.code = shelfCode(n); drawStocker();
+  };
+  async function setLocation(item, name) {
+    item.location = name; item.updated_at = nowStr();
+    await wsSave('inventory', D.inventory);
+    audit('shelf-move', `${item.name} → ${name || 'no shelf'}`, {});
+  }
+  window.skPutHere = () => {
+    const sel = shelves().find(s => s.code === ST.code); if (!sel) return;
+    const others = (D.inventory || []).filter(i => shelfKey(i.location) !== sel.key).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    if (!others.length) return showToast('Every item is already on this shelf', 'good');
+    openModal({ title: `Put an item on ${sel.name}`, saveLabel: 'Put it here', body: `<div class="f-grp"><label>Item</label><select id="skItem">${others.map(i => `<option value="${esc(i.id)}">${esc(i.name)}${(i.supplier || i.vendor) ? ' · ' + esc(i.supplier || i.vendor) : ''} — ${Number(i.qty || 0)} (${esc(i.location || 'no shelf')})</option>`).join('')}</select></div><div style="font-size:12px;color:var(--faint)">An item has one shelf: this moves all of its stock here.</div><div class="f-err"></div>`,
+      onSave: async () => { const it = D.inventory.find(x => x.id === val('skItem')); if (!it) throw new Error('Pick an item'); await setLocation(it, sel.name); closeModal(); drawStocker(); } });
+  };
+  window.skMove = id => {
+    const it = (D.inventory || []).find(x => x.id === id); if (!it) return;
+    openModal({ title: `Move ${it.name}`, saveLabel: 'Move', body: `<div class="f-grp"><label>New shelf</label><select id="skTo">${shelves().filter(s => s.key !== shelfKey(it.location)).map(s => `<option value="${esc(s.name)}">${esc(s.name)}</option>`).join('')}<option value="">— No shelf —</option></select></div><div class="f-err"></div>`, onSave: async () => { await setLocation(it, val('skTo')); closeModal(); drawStocker(); } });
+  };
+  window.skPrintDialog = () => {
+    const list = shelves(); if (!list.length) return showToast('Add a shelf first', 'bad');
+    _openSubModal({ title: 'Print shelf stickers', bodyHtml: `<label style="display:flex;gap:8px;align-items:center;font-weight:700;margin-bottom:8px"><input type="checkbox" checked onchange="document.querySelectorAll('.sk-pick').forEach(c=>c.checked=this.checked)" style="width:16px;height:16px"> All shelves</label>
+      <div style="max-height:260px;overflow:auto;border:1px solid var(--brd);border-radius:9px;padding:8px 12px;margin-bottom:12px">${list.map(s => `<label style="display:flex;gap:8px;align-items:center;padding:4px 0"><input type="checkbox" class="sk-pick" value="${esc(s.code)}" checked style="width:16px;height:16px"> ${esc(s.name)}</label>`).join('')}</div>
+      <div class="f-grp"><label>Sticker size (A4 sheet)</label><select id="skSize"><option value="small">Small — 21 per sheet (70 × 42 mm)</option><option value="big">Large — 8 per sheet (105 × 74 mm)</option></select></div><div style="font-size:12px;color:var(--faint)">Print at 100% scale (not “fit to page”) and test one sticker with your scanner first.</div>`,
+      footHtml: '<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Cancel</button><button class="fbtn fbtn-save" onclick="skPrint([...document.querySelectorAll(\'.sk-pick:checked\')].map(c=>c.value), document.getElementById(\'skSize\').value)">Print</button>' });
+  };
+  function labelsHtml(codes, size) {
+    const pick = shelves().filter(s => codes.includes(s.code)), big = size === 'big';
+    return `<!doctype html><meta charset="utf-8"><title>Shelf stickers</title><style>@page{size:A4;margin:0}body{margin:0;font-family:Arial,sans-serif;color:#000}.sheet{display:grid;grid-template-columns:repeat(${big ? 2 : 3},${big ? '105mm' : '70mm'});grid-auto-rows:${big ? '74mm' : '42mm'}}
+      .l{box-sizing:border-box;padding:${big ? '7mm' : '3.5mm'};display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;page-break-inside:avoid;break-inside:avoid;overflow:hidden;outline:1px dashed #ddd;outline-offset:-1px}.n{font-weight:800;font-size:${big ? '24pt' : '13pt'};line-height:1.15;max-height:2.4em;overflow:hidden}.l svg{width:92%;height:${big ? '28mm' : '16mm'};margin:${big ? '5mm' : '2mm'} 0 1mm}.c{font-family:monospace;font-size:${big ? '12pt' : '8pt'};letter-spacing:1px}@media print{.l{outline:0}.no-print{display:none}}</style>
+      <div class="no-print" style="padding:10px;text-align:center"><button onclick="window.print()" style="padding:9px 20px">Print</button></div><div class="sheet">${pick.map(s => `<div class="l"><div class="n">${esc(s.name)}</div>${code128(s.code, 50)}<div class="c">${s.code}</div></div>`).join('')}</div><script>setTimeout(()=>window.print(),400)<\/script>`;
+  }
+  window.skPrint = (codes, size) => {
+    if (!codes.length) return showToast('Tick at least one shelf', 'bad');
+    const w = window.open('', '_blank'); if (!w) return showToast('Allow pop-ups to print the stickers', 'bad');
+    _openDocInWindow(w, labelsHtml(codes, size)); closeSubModal();
+  };
+
+  // ───────── settings switches ─────────
+  const _rs = window.renderSettings;
+  if (typeof _rs === 'function') window.renderSettings = async function () {
+    const r = await _rs.apply(this, arguments);
+    try {
+      const body = g('settingsBody'); if (body && isAdminRole() && !g('gp3CardHost')) {
+        const grid = body.firstElementChild; if (grid && grid.id !== 'setNav') {
+          const host = document.createElement('div'); host.id = 'gp3CardHost'; grid.appendChild(host); const o = ON();
+          const row = (k, t, d) => `<label style="display:flex;gap:10px;align-items:flex-start;margin-top:10px"><input type="checkbox" id="g3-${k}" ${o[k] ? 'checked' : ''} style="width:17px;height:17px;margin-top:2px"><span><b>${t}</b><span style="display:block;font-size:12.5px;color:var(--faint)">${d}</span></span></label>`;
+          host.innerHTML = `<div class="card" style="padding:18px"><h3 style="margin:0">Service plans, job board &amp; stocker</h3>${row('plans', 'Service plans', 'Sell prepaid visits or maintenance plans, count them off and remind members.')}${row('board', 'Big-screen job board', 'A TV view of bays, mechanics and cars waiting for parts or approval.')}${row('stocker', 'Stocker mode', 'Barcode stickers for shelves; scan one to see what is on it.')}<div style="margin-top:14px"><button type="button" class="add-btn" onclick="gp3Save()">Save</button></div></div>`;
+        }
+      }
+    } catch (e) { console.warn('[gp3 card]', e); }
+    return r;
+  };
+  window.gp3Save = async () => { S().gp3 = { plans: g('g3-plans').checked, board: g('g3-board').checked, stocker: g('g3-stocker').checked }; try { await wsSaveSettings(); } catch (e) { return showToast('Save failed: ' + (e.message || e), 'bad'); } renderSidebarVisibility(); showToast('Saved', 'good'); };
+
+  const _ea = window.enterApp;
+  if (typeof _ea === 'function') window.enterApp = function () {
+    const r = _ea.apply(this, arguments);
+    setTimeout(() => {
+      try { if (ON().plans) loadPlans().then(badge).catch(() => {}); } catch (_) {}
+      try { if (/[?&]board=1\b/.test(location.search) && ON().board && canSee('board') && !window._gpBoardAuto) { window._gpBoardAuto = true; gpBoardOpen(); } } catch (_) {}
+    }, 3600);
+    return r;
+  };
+  window.__gp3 = { code128, shelfCode, shelves, labelsHtml, info, MS, paintBoard };
 })();
 </script>
 <script src="../gp-busy.js"></script>
