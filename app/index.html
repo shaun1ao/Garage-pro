@@ -7299,11 +7299,13 @@ window.openCheckoutForm = function(bookingId) {
       </div>` : ''}
       <div class="f-grp" style="margin-top:6px"><label>Notes (optional)</label>
         <textarea id="co-notes" placeholder="Anything to record about the handover…"></textarea></div>
+      ${typeof window._gpHandoverHtml === 'function' ? window._gpHandoverHtml(b) : ''}
       <div class="f-err" id="co-err"></div>
     `,
     saveLabel: 'Check out',
     onSave: () => doCheckout(b.id)
   });
+  if (typeof window._gpHandoverInit === 'function') window._gpHandoverInit();
 };
 
 async function doCheckout(bookingId) {
@@ -7333,6 +7335,8 @@ async function doCheckout(bookingId) {
       audit('checkout-otp-override', `${b.plate} — released without pickup code by ${currentWorker?.name || '—'}`, { booking_id: b.id });
     }
   }
+  // signatures of the collector and of whoever hands the car over (throws, before anything is changed, if one is missing)
+  const handover = typeof window._gpHandoverRead === 'function' ? await window._gpHandoverRead() : null;
   const writes = [];
 
   // Free the bay (remember its type so we can promote the right queue entry)
@@ -7368,6 +7372,7 @@ async function doCheckout(bookingId) {
   b.amount_paid = amountPaid;
   if (notes) b.delivery_notes = notes;
   b.delivered_at = nowStr();
+  if (handover) { b.handover = handover.rec; writes.push(window._gpHandoverSave(b, handover)); }
   b.updated_at = nowStr();
   b.bay_id = null; b.bay_name = ''; b.bay_num = '';
   writes.push(wsSave('bookings', D.bookings));
@@ -7395,6 +7400,7 @@ async function doCheckout(bookingId) {
   // immediately. If they're awaited inside doCheckout, an error inside the invoice
   // prompt re-enables the save button on a closed modal and can wedge UI state.
   (async () => {
+    if (handover) await window._gpOfferSave(handover);
     if (freedBayType) await promoteNextFromQueue(freedBayType);
     if (job) {
       const yes = await customConfirm(`Generate an invoice for ${b.plate} now?`, {
@@ -8415,6 +8421,7 @@ window.sendJobEstimate = async function(jobId) {
     job_id: jobId
   });
   const photos = await loadJobPhotos(jobId);
+  await window._gpSigLoad?.(inv);
   const html = _invoiceHTMLFromRecord(inv, { photos, banner: true });
   const w = window.open('', '_blank');
   _openDocInWindow(w, html);
@@ -8797,6 +8804,7 @@ async function _publishInvoiceView(invId) {
   // run inside invoice.html's iframe and pop a print dialog in the customer's
   // face the moment they open the link. The inline "Print invoice" button
   // (an onclick attribute, not a script tag) survives and still works.
+  await window._gpSigLoad?.(inv);
   const html = _invoiceHTMLFromRecord(inv, {}).replace(/<script>[\s\S]*?<\/script>/gi, '');
   const doc = {
     token, invoice_id: inv.id, invoice_no: inv.number || '',
@@ -17672,6 +17680,7 @@ window.viewInvoice = async function(id) {
     }
     if (!inv) { w.close(); return showToast('Invoice not found', 'bad'); }
     const photos = inv.job_id ? await loadJobPhotos(inv.job_id) : [];
+    await window._gpSigLoad?.(inv);
     const html = _invoiceHTMLFromRecord(inv, { photos, banner: true });
     _openDocInWindow(w, html);
   } catch (e) {
@@ -18462,6 +18471,7 @@ window.generateInvoice = async function(jobId) {
   if (b && !b.invoice_no) { b.invoice_no = inv.number; writes.push(wsSave('bookings', D.bookings)); }
   // Lazy-load this job's photos so the printed invoice can include them
   const photos = await loadJobPhotos(jobId);
+  await window._gpSigLoad?.(inv);
   const html = _invoiceHTMLFromRecord(inv, { photos, banner: true });
   const w = window.open('', '_blank');
   if (!w) { await Promise.all(writes); return customAlert('Browser blocked the new tab. Allow pop-ups for this site to print invoices.', { title: 'Pop-up blocked' }); }
@@ -25178,14 +25188,14 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
   // ═══════════════════════════════════════════════════════════════════════════
   //  2 · DATA RETENTION (the deleting itself is done by the nightly Cloud Function `retentionSweep`)
   // ═══════════════════════════════════════════════════════════════════════════
-  const RET = () => Object.assign({ keep_photos: false, keep_jobs: false, notice_at: '' }, S().retention || {});
+  const RET = () => Object.assign({ keep_jobs: false, notice_at: '' }, S().retention || {});
   async function retentionNotice() {
     try {
       if (!isOwnerRole() || !wsUid()) return;
       const r = RET(); if (r.notice_at) return;
       S().retention = Object.assign({}, S().retention || {}, { notice_at: nowStr() });
       await wsSaveSettings();
-      customAlert('Photos and closed job cards older than 6 months are now deleted automatically, starting in 30 days (this keeps your storage small and respects your customers\' privacy). Invoices, customers, vehicles and warranty records are never deleted. To keep everything, tick "Keep" in Settings → Data retention before then.', { title: 'New: automatic clean-up' });
+      customAlert('Closed job cards older than 6 months are now deleted automatically, starting in 30 days. Photos, invoices, customers, vehicles and warranty records are never deleted automatically. To keep your job cards, tick "Keep job cards" in Settings → Data retention before then.', { title: 'New: automatic clean-up' });
     } catch (e) { console.warn('[retention notice]', e); }
   }
 
@@ -25202,11 +25212,10 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
     const box = (id, on, title, desc, inner) => `<div style="background:var(--bg2);border-radius:12px;padding:14px"><label style="display:flex;gap:8px;align-items:center;font-weight:700"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} style="width:17px;height:17px"> ${title}</label><div style="color:var(--faint);font-size:12.5px;margin:6px 0 ${inner ? '10px' : '0'};line-height:1.55">${desc}</div>${inner || ''}</div>`;
     const inp = 'width:100%;padding:9px 11px;border-radius:8px;border:1px solid var(--brd2);background:var(--bg);color:var(--txt)';
     let last = '';
-    try { const q = await wsCol('retention_log').orderBy('at', 'desc').limit(1).get(); if (!q.empty) { const d = q.docs[0].data(); last = `Last clean-up: ${esc(String(d.at || '').slice(0, 10))} — ${d.photos || 0} photos, ${d.feed || 0} live-feed items, ${d.jobs || 0} job cards removed.`; } } catch (_) {}
+    try { const q = await wsCol('retention_log').orderBy('at', 'desc').limit(1).get(); if (!q.empty) { const d = q.docs[0].data(); last = `Last clean-up: ${esc(String(d.at || '').slice(0, 10))} — ${d.jobs || 0} job cards removed.`; } } catch (_) {}
     host.innerHTML = `<div class="card" style="padding:18px"><h3 style="margin:0 0 4px">Payments, retention, warranty &amp; e-invoicing</h3><div style="color:var(--faint);font-size:13px;margin-bottom:14px;max-width:660px">Optional extras. Each one only appears where it is switched on.</div><div style="display:grid;gap:12px">
       ${box('g2-pay', p.enabled, 'Pay-online link on invoices', 'Paste a payment link from Razorpay, Stripe, Telr, PayTabs, a UPI link … Customers who open an invoice link you sent see a "Pay online" button while a balance is due. Switch this off, or leave the link empty, and no button is shown. Garage Pro does not handle the money: mark the invoice paid as usual once it arrives. In the link you can use {amount}, {invoice} and {currency} — they are filled in for each invoice.', `<div style="display:grid;grid-template-columns:2fr 1fr;gap:10px"><div><div style="font-size:12px;color:var(--faint);margin-bottom:3px">Payment link (https://… or upi://pay?…)</div><input id="g2-payurl" value="${esc(p.url)}" placeholder="https://rzp.io/l/your-link" style="${inp}"></div><div><div style="font-size:12px;color:var(--faint);margin-bottom:3px">Button text</div><input id="g2-paylbl" value="${esc(p.label)}" maxlength="40" style="${inp}"></div></div>`)}
-      <div style="background:var(--bg2);border-radius:12px;padding:14px"><b>Data retention</b><div style="color:var(--faint);font-size:12.5px;margin:6px 0 10px;line-height:1.55">Every night, photos and videos older than 6 months are deleted (from our image storage too), and so are closed job cards (Delivered or Cancelled) older than 6 months. Never deleted: invoices, credit notes, customers, vehicles, warranty records, open jobs and jobs with an unpaid invoice. Deleted items cannot be recovered. Tick a box to keep that data for ever.</div>
-        <label style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><input type="checkbox" id="g2-keepph" ${r.keep_photos ? 'checked' : ''} style="width:17px;height:17px"> Keep photos &amp; videos (do not delete after 6 months)</label>
+      <div style="background:var(--bg2);border-radius:12px;padding:14px"><b>Data retention</b><div style="color:var(--faint);font-size:12.5px;margin:6px 0 10px;line-height:1.55">Every night, closed job cards (Delivered or Cancelled) older than 6 months are deleted. Never deleted: photos and videos, invoices, credit notes, customers, vehicles, warranty records, open jobs and jobs with an unpaid invoice. Deleted job cards cannot be recovered. Tick the box to keep them for ever.</div>
         <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="g2-keepjob" ${r.keep_jobs ? 'checked' : ''} style="width:17px;height:17px"> Keep job cards (do not delete after 6 months)</label>
         <div style="font-size:12px;color:var(--faint);margin-top:8px">${r.notice_at ? 'Automatic clean-up starts 30 days after ' + esc(String(r.notice_at).slice(0, 10)) + '.' : 'Not started yet.'} ${last}</div></div>
       ${box('g2-war', w.enabled, 'Warranty tracker', 'A Warranty tab: every part and the labour on an invoice gets a warranty period. Look up a returning customer by plate, name, phone or invoice and see in seconds what is still covered, raise a claim, and collect claims for each supplier. Records are kept even after job cards are cleaned up.', `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><div style="font-size:12px;color:var(--faint);margin-bottom:3px">Default warranty on parts (months, 0 = none)</div><input id="g2-wpart" type="number" min="0" max="120" value="${esc(w.part_months)}" style="${inp}"></div><div><div style="font-size:12px;color:var(--faint);margin-bottom:3px">Default warranty on labour (months, 0 = none)</div><input id="g2-wlab" type="number" min="0" max="120" value="${esc(w.labour_months)}" style="${inp}"></div></div>`)}
@@ -25219,7 +25228,7 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
     if (g('g2-pay').checked && url && !okPayUrl(url)) return showToast('The payment link must start with https:// (or upi://pay?)', 'bad');
     const s = S();
     s.pay_online = { enabled: g('g2-pay').checked && !!url, url, label: val('g2-paylbl').trim() || 'Pay online' };
-    s.retention = Object.assign({}, s.retention || {}, { keep_photos: g('g2-keepph').checked, keep_jobs: g('g2-keepjob').checked });
+    s.retention = Object.assign({}, s.retention || {}, { keep_jobs: g('g2-keepjob').checked });
     s.warranty = { enabled: g('g2-war').checked, part_months: Math.max(0, Math.min(120, +val('g2-wpart') || 0)), labour_months: Math.max(0, Math.min(120, +val('g2-wlab') || 0)) };
     if (g('g2-ein')) { const pin = val('g2-einpin').trim(); if (pin && !/^\d{6}$/.test(pin)) return showToast('The PIN code must be 6 digits', 'bad'); s.einvoice = { enabled: g('g2-ein').checked, pin }; }
     try { await wsSaveSettings(); } catch (e) { return showToast('Save failed: ' + (e.message || e), 'bad'); }
@@ -25604,6 +25613,218 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
   window.__gp2 = { drawWarranty, einvBuild, syncFromInvoices, WS, wStatus, addMonths, qrDataUrl, banner, net };
   const _ea = window.enterApp;
   if (typeof _ea === 'function') window.enterApp = function () { const r = _ea.apply(this, arguments); setTimeout(() => { try { retentionNotice(); flushQueue(); if (WR().enabled) { loadWarranties().then(syncFromInvoices).then(() => setBadge('warranty', WS.items.filter(x => !x.void && openClaim(x)).length)); } } catch (_) {} }, 3500); return r; };
+})();
+</script>
+<script>
+// ═════════════════════════════════════════════════════════════════════════════
+//  SIGNATURES
+//  • Customer: approve.html requires a drawn signature to approve an estimate; it is kept here and printed on the invoice.
+//  • Check-out: the person collecting the car signs (alongside the existing pickup code, when that setting is on), and the
+//    staff member handing it over adds their signature: a saved one is used automatically; otherwise it is drawn, and the
+//    app asks whether to keep it. Change / remove saved signatures on the Workers tab.
+//  Images live one-per-document in users/{uid}/signatures/ (never inside the big list documents).
+//  The copy used at a handover is its own document, so changing a worker's signature later never alters old invoices.
+// ═════════════════════════════════════════════════════════════════════════════
+(function () {
+  const esc = s => escapeHtml(String(s == null ? '' : s));
+  const g = id => document.getElementById(id);
+  // signature images can come from a public page (the customer's approval), so only a plain PNG data URL is ever shown
+  const okImg = s => typeof s === 'string' && s.length < 150000 && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(s);
+  const sigRef = id => wsCol('signatures').doc(id);
+  const saveSig = (id, d) => sigRef(id).set(d);
+  async function getSig(id) { try { const d = await sigRef(id).get(); return d.exists && okImg((d.data() || {}).img) ? d.data() : null; } catch (e) { console.warn('[signature]', e); return null; } }
+
+  // ── drawing pad ──
+  const padHtml = id => `<canvas id="${id}" width="600" height="200" aria-label="Signature box" style="display:block;width:100%;max-width:480px;aspect-ratio:3/1;background:#fff;border:1px solid var(--brd2);border-radius:9px;touch-action:none;cursor:crosshair"></canvas>
+    <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><button type="button" class="mini-btn" id="${id}-clear">Clear</button><span style="font-size:12px;color:var(--faint)">Sign with a finger, stylus or mouse</span></div>`;
+  function makePad(id) {
+    const c = g(id), x = c.getContext('2d'); let len = 0, last = null;
+    const clear = () => { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); len = 0; };
+    clear();
+    const at = e => { const r = c.getBoundingClientRect(); return { x: (e.clientX - r.left) * c.width / r.width, y: (e.clientY - r.top) * c.height / r.height }; };
+    c.onpointerdown = e => { e.preventDefault(); try { c.setPointerCapture(e.pointerId); } catch (_) {} last = at(e); };
+    c.onpointermove = e => { if (!last) return; e.preventDefault(); const p = at(e); x.strokeStyle = '#111'; x.lineWidth = 4; x.lineCap = 'round'; x.lineJoin = 'round'; x.beginPath(); x.moveTo(last.x, last.y); x.lineTo(p.x, p.y); x.stroke(); len += Math.hypot(p.x - last.x, p.y - last.y); last = p; };
+    c.onpointerup = c.onpointercancel = () => { last = null; };
+    g(id + '-clear').onclick = clear;
+    return {
+      signed: () => len >= 120,                       // a tap or a stray dot is not a signature
+      data: () => { const o = document.createElement('canvas'); o.width = 360; o.height = 120; o.getContext('2d').drawImage(c, 0, 0, 360, 120); return o.toDataURL('image/png'); }
+    };
+  }
+  const preview = img => `<img src="${img}" alt="Signature" style="display:block;max-width:300px;width:100%;background:#fff;border:1px solid var(--brd2);border-radius:9px">`;
+
+  // ═══ check-out: the collector's signature + the signature of whoever hands the car over ═══
+  let HO = null;
+  const eligible = () => (D.mechanics || []).filter(w => w.active !== false && (['owner', 'manager', 'service_advisor'].includes(w.role) || (currentWorker && w.id === currentWorker.id)));
+  let CP = null;                                   // the collector's pad
+  window._gpHandoverHtml = function (booking) {
+    const list = eligible(), me = currentWorker && currentWorker.id;
+    const box = 'margin-top:12px;border:1px solid var(--brd2);border-radius:10px;padding:12px 14px';
+    return `<div id="ho-box" style="${box}">
+      <div style="font-weight:700;margin-bottom:8px">Person collecting the car <span class="req">*</span></div>
+      <div class="f-grp"><label>Name</label><input id="ho-cname" type="text" maxlength="80" value="${esc((booking && booking.cust_name) || '')}"></div>
+      ${padHtml('ho-cpad')}</div>
+      <div style="${box}"><div style="font-weight:700;margin-bottom:8px">Handed over by <span class="req">*</span></div>
+      ${list.length ? `<div class="f-grp"><label>Staff member</label><select id="ho-worker">${list.some(w => w.id === me) ? '' : '<option value="">— Choose —</option>'}${list.map(w => `<option value="${esc(w.id)}" ${w.id === me ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></div>` : ''}
+      <div id="ho-sig"></div></div>`;
+  };
+  window._gpHandoverInit = function () {
+    if (!g('ho-box')) return;
+    CP = makePad('ho-cpad');
+    const sel = g('ho-worker');
+    const draw = async () => {
+      const wid = sel ? sel.value : '', st = HO = { wid, mode: 'loading' };
+      const box = g('ho-sig'); if (!box) return;
+      if (sel && !wid) { box.innerHTML = '<div style="font-size:12.5px;color:var(--faint)">Choose who is handing over the car.</div>'; return; }
+      box.innerHTML = '<div style="font-size:12.5px;color:var(--faint)">Loading signature…</div>';
+      const saved = wid ? await getSig('worker_' + wid) : null;
+      if (HO !== st || !g('ho-sig')) return;
+      if (saved) { st.mode = 'saved'; st.img = saved.img; box.innerHTML = `<div style="font-size:12.5px;color:var(--teal);margin-bottom:6px">✓ Saved signature will be added</div>${preview(saved.img)}`; }
+      else { st.mode = 'draw'; box.innerHTML = `<div style="font-size:12.5px;color:var(--dim);margin-bottom:6px">${wid ? 'No saved signature — draw it below. You will be asked whether to keep it.' : 'Sign below.'}</div>` + padHtml('ho-pad'); st.pad = makePad('ho-pad'); }
+    };
+    if (sel) sel.onchange = draw;
+    draw();
+  };
+  window._gpHandoverRead = async function () {
+    if (!g('ho-box')) return null;
+    const cname = (g('ho-cname').value || '').trim();
+    if (!cname) throw new Error('Enter the name of the person collecting the car.');
+    if (!CP || !CP.signed()) throw new Error('The person collecting the car must sign in the box.');
+    const sel = g('ho-worker'); let w = null;
+    if (sel) { w = eligible().find(x => x.id === sel.value); if (!w) throw new Error('Choose who is handing over the car.'); }
+    if (!HO || HO.mode === 'loading' || HO.wid !== (sel ? sel.value : '')) throw new Error('The signature is still loading — try again in a moment.');
+    let img = HO.img;
+    if (HO.mode === 'draw') { if (!HO.pad.signed()) throw new Error('The staff member must sign too.'); img = HO.pad.data(); }
+    const name = w ? w.name : ((currentWorker && currentWorker.name) || (currentUser && currentUser.name) || 'Staff');
+    return { rec: { worker_id: w ? w.id : '', name, collector: cname.slice(0, 80), at: nowStr() }, img, custImg: CP.data(), fresh: HO.mode === 'draw' && !!w, worker: w };
+  };
+  window._gpHandoverSave = (booking, h) => { SIGC.clear(); return saveSig('handover_' + booking.id, { kind: 'handover', img: h.img, cust_img: h.custImg, collector: h.rec.collector, name: h.rec.name, at: h.rec.at, booking_id: booking.id }); };
+  window._gpOfferSave = async function (h) {
+    if (!h || !h.fresh || !h.worker) return;
+    const yes = await customConfirm(`Save this signature for ${h.worker.name}? Next time it is added to invoices automatically. If not, they draw it every time.`, { title: 'Save signature?', okLabel: 'Save it', cancelLabel: 'No, ask every time', danger: false });
+    if (!yes) return;
+    try { await saveSig('worker_' + h.worker.id, { kind: 'worker', worker_id: h.worker.id, img: h.img, at: nowStr() }); showToast('Signature saved', 'good'); }
+    catch (e) { showToast('Could not save the signature: ' + (e.message || e), 'bad'); }
+  };
+
+  // a car is only "Delivered" through Check out, so the code and signatures can't be skipped by changing a status
+  const openBookingFor = j => { const b = j && (D.bookings || []).find(x => x.id === j.booking_id); return b && b.status !== 'Delivered' && b.status !== 'Cancelled' ? b : null; };
+  const USE_CHECKOUT = 'To mark this car Delivered, use Check out on its appointment — it needs the signatures (and the pickup code, when that is switched on).';
+  const _mj = window.markJobStatus;
+  if (typeof _mj === 'function') window.markJobStatus = async function (jobId, status) {
+    const b = status === 'Delivered' && openBookingFor((D.jobs || []).find(x => x.id === jobId));
+    if (b) { showToast(USE_CHECKOUT, 'bad'); if (isServiceAdvisorRole()) openCheckoutForm(b.id); return; }
+    return _mj.apply(this, arguments);
+  };
+  const _sj = window.saveJob;
+  if (typeof _sj === 'function') window.saveJob = async function (id) {
+    const j = (D.jobs || []).find(x => x.id === id), st = g('jf-status');
+    if (j && st && st.value === 'Delivered' && j.status !== 'Delivered' && openBookingFor(j)) throw new Error(USE_CHECKOUT);
+    return _sj.apply(this, arguments);
+  };
+  const _bk = window._jbBulkApply;
+  if (typeof _bk === 'function') window._jbBulkApply = async function () {
+    if ((g('jbBulkStatus') || {}).value === 'Delivered' && [..._jbSelected].some(id => openBookingFor((D.jobs || []).find(x => x.id === id)))) return showToast(USE_CHECKOUT, 'bad');
+    return _bk.apply(this, arguments);
+  };
+
+  // ═══ Workers tab: add / change / remove a saved signature ═══
+  const _rw = window.renderWorkers;
+  if (typeof _rw === 'function') window.renderWorkers = async function () {
+    const r = await _rw.apply(this, arguments);
+    try {
+      const q = await wsCol('signatures').where('kind', '==', 'worker').get().catch(() => null), have = new Set(); if (q) q.forEach(d => have.add(d.data().worker_id));
+      document.querySelectorAll('#wkTableWrap button[onclick^="openWorkerForm("]').forEach(btn => {
+        if (btn.parentNode.querySelector('[data-sig]')) return;
+        const id = (btn.getAttribute('onclick').match(/'([^']+)'/) || [])[1]; if (!id) return;
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'mini-btn'; b.dataset.sig = '1'; b.textContent = have.has(id) ? 'Signature ✓' : 'Add signature'; if (have.has(id)) b.style.color = 'var(--teal)';
+        b.onclick = () => gpWorkerSig(id); btn.before(b);
+      });
+    } catch (e) { console.warn('[worker signatures]', e); }
+    return r;
+  };
+  window.gpWorkerSig = async function (id) {
+    const w = (D.mechanics || []).find(x => x.id === id); if (!w) return;
+    const cur = await getSig('worker_' + id); let pad = null;
+    openModal({ title: 'Signature · ' + w.name, saveLabel: cur ? 'Replace signature' : 'Save signature', body: `
+      ${cur ? `<div style="font-size:12.5px;color:var(--dim);margin-bottom:6px">Current signature (saved ${esc(String(cur.at || '').slice(0, 10))})</div>${preview(cur.img)}<div style="margin:10px 0 16px"><button type="button" class="mini-btn danger" id="ws-del">Remove signature</button></div>` : '<div style="font-size:13px;color:var(--dim);margin-bottom:10px">No saved signature. Until one is saved, they draw it at every check-out.</div>'}
+      <div style="font-weight:700;margin-bottom:6px">${cur ? 'Draw a new one' : 'Draw signature'}</div>${padHtml('ws-pad')}<div class="f-err"></div>`,
+      onSave: async () => { if (!pad || !pad.signed()) throw new Error('Draw the signature first.'); await saveSig('worker_' + id, { kind: 'worker', worker_id: id, img: pad.data(), at: nowStr() }); audit('worker-signature', `${w.name} — saved`, {}); closeModal(); showToast('Signature saved', 'good'); renderWorkers(); } });
+    pad = makePad('ws-pad');
+    const del = g('ws-del');
+    if (del) del.onclick = async () => {
+      if (!(await customConfirm(`Remove ${w.name}'s saved signature? Past invoices keep theirs.`, { title: 'Remove signature', okLabel: 'Remove' }))) return;
+      try { await sigRef('worker_' + id).delete(); audit('worker-signature', `${w.name} — removed`, {}); closeModal(); showToast('Signature removed', 'good'); renderWorkers(); } catch (e) { showToast('Could not remove: ' + (e.message || e), 'bad'); }
+    };
+  };
+  const _dw = window.deleteWorker;
+  if (typeof _dw === 'function') window.deleteWorker = async function (id) {
+    const r = await _dw.apply(this, arguments);
+    if (!(D.mechanics || []).some(x => x.id === id)) sigRef('worker_' + id).delete().catch(() => {});
+    return r;
+  };
+
+  // ═══ customer's approval signature ═══
+  const _cl = window._claimAndApplyApproval;
+  if (typeof _cl === 'function') window._claimAndApplyApproval = async function (ref, data) {
+    try {
+      if (data && okImg(data.signature) && Object.values(data.decisions || {}).includes('approved')) {
+        await saveSig('appr_' + ref.id, { kind: 'approval', img: data.signature, name: String(data.cust_name || '').slice(0, 80), at: String(data.responded_at || nowStr()), job_id: data.job_id || '', invoice_id: data.invoice_id || '' });
+        SIGC.clear();
+      }
+    } catch (e) { console.warn('[approval signature]', e); }
+    return _cl.apply(this, arguments);
+  };
+
+  // ═══ print both signatures on the estimate / invoice ═══
+  const SIGC = new Map();
+  const bookingOf = inv => { const j = (D.jobs || []).find(x => x.id === inv.job_id); const bid = inv.booking_id || (j && j.booking_id); return bid ? (D.bookings || []).find(x => x.id === bid) : null; };
+  window._gpSigLoad = async function (inv) {
+    if (!inv || !inv.id) return;
+    const out = { approval: null, handover: null };
+    try {
+      const b = bookingOf(inv);
+      if (b && b.handover && !inv.is_estimate) out.handover = await getSig('handover_' + b.id);
+      const found = [];
+      for (const [k, v] of [['invoice_id', inv.id], ['job_id', inv.job_id]]) {
+        if (!v) continue;
+        const q = await wsCol('signatures').where(k, '==', v).get(); q.forEach(d => { const x = d.data(); if (x.kind === 'approval' && okImg(x.img)) found.push(x); });
+      }
+      out.approval = found.sort((a, b2) => String(b2.at).localeCompare(String(a.at)))[0] || null;
+    } catch (e) { console.warn('[signature load]', e); }
+    SIGC.set(inv.id, out);
+  };
+  const _ih = window._invoiceHTMLFromRecord;
+  if (typeof _ih === 'function') window._invoiceHTMLFromRecord = function (inv) {
+    let html = _ih.apply(this, arguments);
+    try {
+      const s = inv && SIGC.get(inv.id);
+      if (s && (s.approval || s.handover)) {
+        const pic = (x, st) => `<img src="${x.img}" alt="Signature" style="display:block;height:52px;max-width:220px;object-fit:contain;${st || ''}">`;
+        const who = x => `<b>${esc(x.name)}</b> · ${esc(String(x.at || '').slice(0, 10))}`;
+        const apprBlk = s.approval ? `<div style="margin:18px 0 0;font-family:Arial,sans-serif;color:#111;font-size:11px;page-break-inside:avoid"><div style="font-size:10px;color:#555;text-transform:uppercase;letter-spacing:.05em">Estimate approved by (customer)</div>${pic(s.approval)}<div>${who(s.approval)}</div></div>` : '';
+        // at check-out: the collector signs on the "Customer" line, the staff member on the "Service Advisor" line
+        const slot = '<div>Service Advisor Signature</div>', cslot = '<div>Customer / Authorized Signatory</div>';
+        const onLine = (x, label, caption) => `<div style="position:relative">${pic(x, 'position:absolute;bottom:100%;left:0;margin-bottom:2px')}${label}<div style="font-weight:400;margin-top:3px">${caption}</div></div>`;
+        const h = s.handover, collector = h && okImg(h.cust_img) ? { img: h.cust_img, name: h.collector || '', at: h.at } : null;
+        let placed = false;
+        if (h && html.includes(slot)) {
+          html = html.replace('<div class="signatures">', () => '<div class="signatures" style="margin-top:62px">')
+                     .replace(slot, () => onLine(h, 'Service Advisor Signature', 'Handed over by ' + who(h)));
+          if (collector) html = html.replace(cslot, () => onLine(collector, 'Customer / Authorized Signatory', 'Collected by ' + who(collector)));
+          placed = true;
+        }
+        const loose = (title, x) => `<div style="margin:18px 0 0;font:11px Arial,sans-serif;color:#111;page-break-inside:avoid"><div style="font-size:10px;color:#555;text-transform:uppercase">${title}</div>${pic(x)}<div>${who(x)}</div></div>`;
+        const extra = apprBlk + (h && !placed ? (collector ? loose('Vehicle collected by', collector) : '') + loose('Vehicle handed over by', h) : '');
+        if (extra) {
+          const mark = ['<div class="certify">', '<div class="signatures"', '<div class="no-print"'].find(m => html.includes(m));
+          html = mark ? html.replace(mark, () => extra + mark) : /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => extra + '</body>') : html + extra;
+        }
+      }
+    } catch (e) { console.warn('[signature print]', e); }
+    return html;
+  };
+  window.__gpSign = { SIGC, makePad };
 })();
 </script>
 <script src="../gp-busy.js"></script>
