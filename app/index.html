@@ -16576,6 +16576,60 @@ window.closeScanner = function() {
   _scanCb = null; _scanCtx = '';
 };
 
+// ── One camera decoder for every scanner ──────────────────────────────────
+// Uses the browser's own barcode reader where there is one (Chrome / Edge / Android), and ZXing everywhere else (and as a
+// back-up), trying the whole picture, an enlarged centre and a few angles so a tilted or off-centre code is still read.
+// NOTE: @zxing/browser does not export DecodeHintType, so the hint keys are given by number (2 = formats, 3 = try harder).
+async function gpDecodeVideo(video, onCode, alive) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('This browser cannot open the camera here (it needs https)');
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+  let stopped = false, timer = 0;
+  const stop = () => { stopped = true; clearTimeout(timer); stream.getTracks().forEach(t => t.stop()); if (video.srcObject === stream) video.srcObject = null; };
+  if (alive && !alive()) { stop(); return { stop }; }
+  video.srcObject = stream; video.setAttribute('playsinline', ''); video.muted = true; video.play().catch(() => {});
+  try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (_) {}
+  let native = null;
+  try { if ('BarcodeDetector' in window) { const f = await window.BarcodeDetector.getSupportedFormats(); if (f.includes('code_128')) native = new window.BarcodeDetector({ formats: f }); } } catch (_) {}
+  let reader = null; const began = Date.now();
+  const zx = () => {
+    if (reader || typeof ZXingBrowser === 'undefined') return reader;
+    const F = ZXingBrowser.BarcodeFormat, H = ZXingBrowser.DecodeHintType || { POSSIBLE_FORMATS: 2, TRY_HARDER: 3 };
+    const hints = new Map([[H.POSSIBLE_FORMATS, [F.QR_CODE, F.DATA_MATRIX, F.AZTEC, F.PDF_417, F.CODE_128, F.CODE_39, F.CODE_93, F.CODABAR, F.ITF, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E]], [H.TRY_HARDER, true]]);
+    return (reader = new ZXingBrowser.BrowserMultiFormatReader(hints));
+  };
+  // [share of the picture to read, rotation in degrees]
+  const VIEWS = [[1, 0], [0.6, 0], [1, 11], [1, -11], [0.6, 22], [1, 90], [0.6, -22], [0.4, 0]];
+  const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+  let n = 0;
+  const frame = ([share, deg]) => {
+    const vw = video.videoWidth, vh = video.videoHeight, sw = vw * share, sh = vh * share, w = Math.round(Math.min(1280, share < 1 ? Math.max(sw, 900) : sw)), h = Math.round(w * sh / sw);
+    const a = deg * Math.PI / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
+    cv.width = Math.round(w * c + h * s); cv.height = Math.round(w * s + h * c);
+    cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); cx.translate(cv.width / 2, cv.height / 2); cx.rotate(a);
+    cx.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, -w / 2, -h / 2, w, h);
+    return cv;
+  };
+  const tick = async () => {
+    if (stopped) return;
+    if (alive && !alive()) return stop();
+    try {
+      if (video.readyState >= 2 && video.videoWidth) {
+        let code = '';
+        if (native) { try { const found = await native.detect(video); if (found.length) code = found[0].rawValue; } catch (_) { native = null; } }
+        if (!code && zx()) {
+          try { const r = zx().decodeFromCanvas(frame(VIEWS[n++ % VIEWS.length])), t = r && r.getText(); if (t && t.length >= 4) code = t; } catch (_) { /* nothing in this view */ }
+        }
+        if (code && !stopped) await onCode(code);
+      }
+    } catch (e) { console.warn('[scan]', e); }
+    if (!stopped) timer = setTimeout(tick, 70);
+  };
+  if (!native && typeof ZXingBrowser === 'undefined' && window._zxingLoadError) { stop(); throw new Error('Scanner library failed to load'); }
+  tick();
+  return { stop };
+}
+window.gpDecodeVideo = gpDecodeVideo;
+
 async function _startScannerCamera() {
   const video = document.getElementById('scanVideo');
   const hint = document.getElementById('scanHint');
@@ -16588,50 +16642,15 @@ async function _startScannerCamera() {
       </div>`;
     setTimeout(() => document.getElementById('scanManual').focus(), 50);
   };
-  if (typeof ZXingBrowser === 'undefined') {
-    if (window._zxingLoadError) return errEl('Scanner library failed to load');
-    // Library still loading — wait briefly then retry
-    setTimeout(_startScannerCamera, 500);
-    return;
-  }
+  _stopScannerCamera();
   try {
-    if (!_scanReader) {
-      // ZXing's default decoder skips some 1D barcode formats. Explicitly list every
-      // common format we care about (parts barcodes, EAN, Code 128, Code 39, etc.)
-      // and turn on TRY_HARDER so partial / rotated codes still decode. Falls back to
-      // the default reader if the enum classes aren't exposed in this UMD build.
-      let hints = null;
-      try {
-        const DHT = ZXingBrowser.DecodeHintType;
-        const BF  = ZXingBrowser.BarcodeFormat;
-        if (DHT && BF) {
-          hints = new Map();
-          hints.set(DHT.POSSIBLE_FORMATS, [
-            BF.QR_CODE, BF.DATA_MATRIX, BF.AZTEC, BF.PDF_417,
-            BF.CODE_128, BF.CODE_39, BF.CODE_93, BF.CODABAR, BF.ITF,
-            BF.EAN_13, BF.EAN_8, BF.UPC_A, BF.UPC_E,
-            BF.RSS_14, BF.RSS_EXPANDED
-          ]);
-          hints.set(DHT.TRY_HARDER, true);
-        }
-      } catch (_) {}
-      _scanReader = new ZXingBrowser.BrowserMultiFormatReader(hints);
-      // Faster polling so we don't miss the frame where the barcode is in focus.
-      _scanReader.timeBetweenScansMillis = 100;
-    }
-    _scanControls = await _scanReader.decodeFromConstraints(
-      // Higher resolution helps 1D barcodes especially — they need pixel density to
-      // resolve the bar widths. iOS Safari respects the 'ideal' hints.
-      { video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, focusMode: 'continuous' } },
-      video,
-      async (result, _err) => {
-        if (result) {
-          const code = result.getText();
-          _scanReader.reset && _scanReader.reset();
-          await _onScanDecoded(code);
-        }
-      }
-    );
+    const open = () => document.getElementById('scanOverlay').classList.contains('open');
+    const controls = await gpDecodeVideo(video, async code => {
+      _stopScannerCamera();                       // one read only
+      try { navigator.vibrate && navigator.vibrate(60); } catch (_) {}
+      await _onScanDecoded(code);
+    }, open);
+    if (open()) _scanControls = controls; else controls.stop();
   } catch (e) {
     const name = e?.name || '';
     if (name === 'NotAllowedError') errEl('Camera permission denied — allow camera in your browser settings');
@@ -16664,6 +16683,9 @@ async function _onScanDecoded(code) {
     cb(code);
     return;
   }
+  // a shelf sticker scanned with the main scanner opens that shelf in Stocker mode
+  if (/^SH-[A-Z0-9]{8}$/i.test(code.trim()) && typeof window.skLookup === 'function' && canSee('stocker')) { closeScanner(); switchTab('stocker'); window.skLookup(code); return; }
+
   // Default behaviour: look up the code against the workshop's data
   _stopScannerCamera();
   await loadAllData(false);
@@ -21474,25 +21496,16 @@ async function renderWorkload(force = false) {
   async function startCamera() {
     const msg = document.getElementById('ssCamMsg'), video = document.getElementById('ssVideo');
     msg.textContent = 'Starting camera…';
-    if (typeof ZXingBrowser === 'undefined') {
-      if (window._zxingLoadError) { msg.textContent = 'Camera scanning unavailable — use a barcode gun or type the code.'; return; }
-      return setTimeout(startCamera, 500);
-    }
+    stopCamera();
     try {
-      if (!reader) {
-        let hints = null;
-        try {
-          const DHT = ZXingBrowser.DecodeHintType, BF = ZXingBrowser.BarcodeFormat;
-          if (DHT && BF) { hints = new Map(); hints.set(DHT.POSSIBLE_FORMATS, [BF.QR_CODE, BF.DATA_MATRIX, BF.CODE_128, BF.CODE_39, BF.CODE_93, BF.ITF, BF.EAN_13, BF.EAN_8, BF.UPC_A, BF.UPC_E, BF.CODABAR]); hints.set(DHT.TRY_HARDER, true); }
-        } catch (_) {}
-        reader = new ZXingBrowser.BrowserMultiFormatReader(hints); reader.timeBetweenScansMillis = 120;
-      }
-      controls = await reader.decodeFromConstraints({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } }, video, result => {
-        if (!result) return;
-        const code = result.getText(), now = Date.now();
-        if (code === lastCode && now - lastAt < 1600) return;      // the same label still in view
+      const open = () => { const d = document.getElementById('ssOverlay'); return !!d && d.style.display !== 'none'; };
+      const c = await gpDecodeVideo(video, code => {
+        const now = Date.now();
+        if (code === lastCode && now - lastAt < 1600) { lastAt = now; return; }      // the same label still in view
         lastCode = code; lastAt = now; onCode(code);
-      });
+      }, open);
+      if (!open()) return c.stop();
+      controls = c;
       msg.textContent = 'Point the camera at a barcode';
     } catch (e) {
       const n = e && e.name;
