@@ -25385,10 +25385,9 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
 </script>
 <script>
 // ═════════════════════════════════════════════════════════════════════════════
-//  PAY-ONLINE LINK · DATA RETENTION · WARRANTY TRACKER · INDIA E-INVOICE (IRN) · OFFLINE MODE
-//  Every piece here is optional / off-by-default where it could surprise anyone, except data retention
-//  (on by default, with a 30-day notice period — see the retention card in Settings).
-//  NOT legal advice — have your accountant approve e-invoicing and retention against the rules where you operate.
+//  PAY-ONLINE LINK · WARRANTY TRACKER · INDIA E-INVOICE (IRN) · OFFLINE MODE
+//  Every piece here is optional.
+//  NOT legal advice — have your accountant approve e-invoicing against the rules where you operate.
 // ═════════════════════════════════════════════════════════════════════════════
 (function () {
   const esc = s => escapeHtml(String(s == null ? '' : s));
@@ -25442,21 +25441,7 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
   };
 
   // ═══════════════════════════════════════════════════════════════════════════
-  //  2 · DATA RETENTION (the deleting itself is done by the nightly Cloud Function `retentionSweep`)
-  // ═══════════════════════════════════════════════════════════════════════════
-  const RET = () => Object.assign({ keep_jobs: false, notice_at: '' }, S().retention || {});
-  async function retentionNotice() {
-    try {
-      if (!isOwnerRole() || !wsUid()) return;
-      const r = RET(); if (r.notice_at) return;
-      S().retention = Object.assign({}, S().retention || {}, { notice_at: nowStr() });
-      await wsSaveSettings();
-      customAlert('Closed job cards older than 6 months are now deleted automatically, starting in 30 days. Photos, invoices, customers, vehicles and warranty records are never deleted automatically. To keep your job cards, tick "Keep job cards" in Settings → Data retention before then.', { title: 'New: automatic clean-up' });
-    } catch (e) { console.warn('[retention notice]', e); }
-  }
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  //  settings card (pay link · retention · warranty · e-invoicing)
+  //  settings card (pay link · warranty · e-invoicing)
   // ═══════════════════════════════════════════════════════════════════════════
   const WR = () => Object.assign({ enabled: true, part_months: 6, labour_months: 3 }, S().warranty || {});
   const EI = () => Object.assign({ enabled: false, pin: '' }, S().einvoice || {});
@@ -25464,17 +25449,12 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
     const body = g('settingsBody'); if (!body || !isAdminRole()) return;
     let host = g('gp2CardHost');
     if (!host) { host = document.createElement('div'); host.id = 'gp2CardHost'; const grid = body.firstElementChild; if (!grid) return; const after = g('moreCardHost') || g('extrasCardHost'); grid.insertBefore(host, after ? after.nextSibling : grid.firstChild); }
-    const p = PAY(), r = RET(), w = WR(), e = EI();
+    const p = PAY(), w = WR(), e = EI();
     const box = (id, on, title, desc, inner) => `<div style="background:var(--bg2);border-radius:12px;padding:14px"><label style="display:flex;gap:8px;align-items:center;font-weight:700"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} style="width:17px;height:17px"> ${title}</label><div style="color:var(--faint);font-size:12.5px;margin:6px 0 ${inner ? '10px' : '0'};line-height:1.55">${desc}</div>${inner || ''}</div>`;
     const inp = 'width:100%;padding:9px 11px;border-radius:8px;border:1px solid var(--brd2);background:var(--bg);color:var(--txt)';
-    let last = '';
-    try { const q = await wsCol('retention_log').orderBy('at', 'desc').limit(1).get(); if (!q.empty) { const d = q.docs[0].data(); last = `Last clean-up: ${esc(String(d.at || '').slice(0, 10))} — ${d.jobs || 0} job cards removed.`; } } catch (_) {}
-    host.innerHTML = `<div class="card" style="padding:18px"><h3 style="margin:0 0 4px">Payments, retention, warranty &amp; e-invoicing</h3><div style="color:var(--faint);font-size:13px;margin-bottom:14px;max-width:660px">Optional extras. Each one only appears where it is switched on.</div><div style="display:grid;gap:12px">
+    host.innerHTML = `<div class="card" style="padding:18px"><h3 style="margin:0 0 4px">Payments, warranty &amp; e-invoicing</h3><div style="color:var(--faint);font-size:13px;margin-bottom:14px;max-width:660px">Optional extras. Each one only appears where it is switched on.</div><div style="display:grid;gap:12px">
       ${box('g2-pay', p.enabled, 'Pay-online link on invoices', 'Paste a payment link from Razorpay, Stripe, Telr, PayTabs, a UPI link … Customers who open an invoice link you sent see a "Pay online" button while a balance is due. Switch this off, or leave the link empty, and no button is shown. Garage Pro does not handle the money: mark the invoice paid as usual once it arrives. In the link you can use {amount}, {invoice} and {currency} — they are filled in for each invoice.', `<div style="display:grid;grid-template-columns:2fr 1fr;gap:10px"><div><div style="font-size:12px;color:var(--faint);margin-bottom:3px">Payment link (https://… or upi://pay?…)</div><input id="g2-payurl" value="${esc(p.url)}" placeholder="https://rzp.io/l/your-link" style="${inp}"></div><div><div style="font-size:12px;color:var(--faint);margin-bottom:3px">Button text</div><input id="g2-paylbl" value="${esc(p.label)}" maxlength="40" style="${inp}"></div></div>`)}
-      <div style="background:var(--bg2);border-radius:12px;padding:14px"><b>Data retention</b><div style="color:var(--faint);font-size:12.5px;margin:6px 0 10px;line-height:1.55">Every night, closed job cards (Delivered or Cancelled) older than 6 months are deleted. Never deleted: photos and videos, invoices, credit notes, customers, vehicles, warranty records, open jobs and jobs with an unpaid invoice. Deleted job cards cannot be recovered. Tick the box to keep them for ever.</div>
-        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="g2-keepjob" ${r.keep_jobs ? 'checked' : ''} style="width:17px;height:17px"> Keep job cards (do not delete after 6 months)</label>
-        <div style="font-size:12px;color:var(--faint);margin-top:8px">${r.notice_at ? 'Automatic clean-up starts 30 days after ' + esc(String(r.notice_at).slice(0, 10)) + '.' : 'Not started yet.'} ${last}</div></div>
-      ${box('g2-war', w.enabled, 'Warranty tracker', 'A Warranty tab: every part and the labour on an invoice gets a warranty period. Look up a returning customer by plate, name, phone or invoice and see in seconds what is still covered, raise a claim, and collect claims for each supplier. Records are kept even after job cards are cleaned up.', `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><div style="font-size:12px;color:var(--faint);margin-bottom:3px">Default warranty on parts (months, 0 = none)</div><input id="g2-wpart" type="number" min="0" max="120" value="${esc(w.part_months)}" style="${inp}"></div><div><div style="font-size:12px;color:var(--faint);margin-bottom:3px">Default warranty on labour (months, 0 = none)</div><input id="g2-wlab" type="number" min="0" max="120" value="${esc(w.labour_months)}" style="${inp}"></div></div>`)}
+      ${box('g2-war', w.enabled, 'Warranty tracker', 'A Warranty tab: every part and the labour on an invoice gets a warranty period. Look up a returning customer by plate, name, phone or invoice and see in seconds what is still covered, raise a claim, and collect claims for each supplier.', `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><div style="font-size:12px;color:var(--faint);margin-bottom:3px">Default warranty on parts (months, 0 = none)</div><input id="g2-wpart" type="number" min="0" max="120" value="${esc(w.part_months)}" style="${inp}"></div><div><div style="font-size:12px;color:var(--faint);margin-bottom:3px">Default warranty on labour (months, 0 = none)</div><input id="g2-wlab" type="number" min="0" max="120" value="${esc(w.labour_months)}" style="${inp}"></div></div>`)}
       ${cc() === 'IN' ? box('g2-ein', e.enabled || !!S().turnover_over_5cr, 'E-invoicing (India — IRN)', 'Shows an "e-Inv" button on B2B invoices. Garage Pro builds the e-invoice file (NIC schema 1.1) for the Invoice Registration Portal; you upload it there (or through your GSP / accounting software), then paste back the IRN, acknowledgement and signed QR so they print on the invoice. Garage Pro does not connect to the government portal itself. Required for businesses above the e-invoicing turnover limit — ask your accountant.', `<div style="max-width:260px"><div style="font-size:12px;color:var(--faint);margin-bottom:3px">Your workshop PIN code (6 digits)</div><input id="g2-einpin" value="${esc(e.pin)}" maxlength="6" inputmode="numeric" style="${inp}"></div>`) : ''}
       ${cc() === 'AE' ? `<div style="background:var(--bg2);border-radius:12px;padding:14px"><b>E-invoicing (UAE)</b><div style="color:var(--faint);font-size:12.5px;margin-top:6px;line-height:1.55">An "XML" button on every invoice downloads a PINT-AE style (UBL 2.1) e-invoice file for your Accredited Service Provider. The UAE rollout dates and the exact format are set by the Ministry of Finance and your provider — confirm with them before relying on the file.</div></div>` : ''}
       </div><div style="margin-top:14px"><button class="add-btn" type="button" onclick="gp2Save()">Save</button></div></div>`;
@@ -25484,7 +25464,6 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
     if (g('g2-pay').checked && url && !okPayUrl(url)) return showToast('The payment link must start with https:// (or upi://pay?)', 'bad');
     const s = S();
     s.pay_online = { enabled: g('g2-pay').checked && !!url, url, label: val('g2-paylbl').trim() || 'Pay online' };
-    s.retention = Object.assign({}, s.retention || {}, { keep_jobs: g('g2-keepjob').checked });
     s.warranty = { enabled: g('g2-war').checked, part_months: Math.max(0, Math.min(120, +val('g2-wpart') || 0)), labour_months: Math.max(0, Math.min(120, +val('g2-wlab') || 0)) };
     if (g('g2-ein')) { const pin = val('g2-einpin').trim(); if (pin && !/^\d{6}$/.test(pin)) return showToast('The PIN code must be 6 digits', 'bad'); s.einvoice = { enabled: g('g2-ein').checked, pin }; }
     try { await wsSaveSettings(); } catch (e) { return showToast('Save failed: ' + (e.message || e), 'bad'); }
@@ -25868,7 +25847,7 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
 
   window.__gp2 = { drawWarranty, einvBuild, syncFromInvoices, WS, wStatus, addMonths, qrDataUrl, banner, net };
   const _ea = window.enterApp;
-  if (typeof _ea === 'function') window.enterApp = function () { const r = _ea.apply(this, arguments); setTimeout(() => { try { retentionNotice(); flushQueue(); if (WR().enabled) { loadWarranties().then(syncFromInvoices).then(() => setBadge('warranty', WS.items.filter(x => !x.void && openClaim(x)).length)); } } catch (_) {} }, 3500); return r; };
+  if (typeof _ea === 'function') window.enterApp = function () { const r = _ea.apply(this, arguments); setTimeout(() => { try { flushQueue(); if (WR().enabled) { loadWarranties().then(syncFromInvoices).then(() => setBadge('warranty', WS.items.filter(x => !x.void && openClaim(x)).length)); } } catch (_) {} }, 3500); return r; };
 })();
 </script>
 <script>
@@ -26097,7 +26076,7 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
     { id: 'manage', title: 'Workshop management', desc: 'Departments, service types, online booking, job packages, vendors and workflow', icon: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17v3h3l5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2-2z"/>' },
     { id: 'team', title: 'Team & access', desc: 'Role permissions, dashboard widgets, PINs, staff login and branches', icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6 6 0 0 1 3.5 5.5"/>' },
     { id: 'comms', title: 'Customer messages', desc: 'Emails, WhatsApp updates and the language customers receive', icon: '<path d="M21 11.5a8.4 8.4 0 0 1-12 7.6L3 21l1.9-5.6A8.4 8.4 0 1 1 21 11.5z"/>' },
-    { id: 'billing', title: 'Billing, payments & tax', desc: 'Invoice fees, pay-online link, warranty, e-invoicing and data clean-up', icon: '<path d="M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4"/>' },
+    { id: 'billing', title: 'Billing, payments & tax', desc: 'Invoice fees, pay-online link, warranty and e-invoicing', icon: '<path d="M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4"/>' },
     { id: 'extra', title: 'Extra features', desc: 'Optional add-ons: customer extras, pickups, vouchers, breakdown requests, parts exchange', icon: '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1L3.2 9.4l6.1-.8z"/>' },
     { id: 'data', title: 'Data & account', desc: 'Import customers and the danger zone', icon: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>' }
   ];
