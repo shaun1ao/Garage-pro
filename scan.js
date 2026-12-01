@@ -166,7 +166,7 @@
         };
         img.onerror = function () { status('That file could not be opened as a picture.', 'wn'); }; img.src = url;
       };
-      function hints() { var h = new Map(), F = ZXingBrowser.BarcodeFormat; h.set(ZXingBrowser.DecodeHintType.POSSIBLE_FORMATS, [F.CODE_39, F.CODE_128, F.DATA_MATRIX, F.QR_CODE, F.PDF_417].filter(Boolean)); h.set(ZXingBrowser.DecodeHintType.TRY_HARDER, true); return h; }
+      function hints() { var h = new Map(), F = ZXingBrowser.BarcodeFormat, H = ZXingBrowser.DecodeHintType || { POSSIBLE_FORMATS: 2, TRY_HARDER: 3 }; h.set(H.POSSIBLE_FORMATS, [F.CODE_39, F.CODE_128, F.DATA_MATRIX, F.QR_CODE, F.PDF_417].filter(Boolean)); h.set(H.TRY_HARDER, true); return h; }
       onProgress = function (m) { if (!ocrReady && !done && !busy && m.status && /load|initiali/i.test(m.status)) status('Getting the text reader ready… ' + (m.status.indexOf('traineddata') >= 0 ? Math.round((m.progress || 0) * 100) + '%' : '')); };
       status(hint || 'Starting the camera…');
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { status('This browser can’t open the camera here — use “Use a photo”, or type it.', 'wn'); return; }
