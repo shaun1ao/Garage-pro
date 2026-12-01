@@ -2305,21 +2305,11 @@ html,body{max-width:100%;overflow-x:hidden}
         <div class="quiz-body">
           <div class="quiz-q">
             <div class="quiz-q-label">1. How many bays / service points do you have?</div>
-            <div class="quiz-options" data-qid="bays">
-              <button class="quiz-opt" data-val="1">Just 1</button>
-              <button class="quiz-opt" data-val="3">2–3</button>
-              <button class="quiz-opt" data-val="6">4–6</button>
-              <button class="quiz-opt" data-val="999">7+</button>
-            </div>
+            <div class="quiz-options" data-qid="bays"><!-- filled from the plans --></div>
           </div>
           <div class="quiz-q">
             <div class="quiz-q-label">2. How many mechanics / workers will be using it?</div>
-            <div class="quiz-options" data-qid="workers">
-              <button class="quiz-opt" data-val="2">1–2</button>
-              <button class="quiz-opt" data-val="5">3–5</button>
-              <button class="quiz-opt" data-val="8">6–8</button>
-              <button class="quiz-opt" data-val="999">9+</button>
-            </div>
+            <div class="quiz-options" data-qid="workers"><!-- filled from the plans --></div>
           </div>
           <div class="quiz-q">
             <div class="quiz-q-label">3. Do you run multiple branches?</div>
@@ -3710,22 +3700,49 @@ function renderSupportContact() {
 // forces a Chain-tier (very high limits) plan.
 const quizAnswers = { bays: null, workers: null, branches: null };
 
+// The answer buttons for bays and workers follow the plan catalogue: one range per distinct limit, plus an "N+" button for
+// anything above the largest limit. So if a plan's limits are edited (admin panel), the questions change with it.
+const activePlans = () => (S.plans || []).filter(p => p.active !== false);
+function quizRanges(key) {
+  const caps = [...new Set(activePlans().map(p => Number(p[key])).filter(n => n > 0 && n < 999))].sort((a, b) => a - b);
+  let from = 1;
+  const out = caps.map(cap => { const o = { val: cap, label: cap === 1 ? 'Just 1' : from >= cap ? String(cap) : `${from}–${cap}` }; from = cap + 1; return o; });
+  const top = caps.length ? caps[caps.length - 1] : 0;
+  out.push({ val: top + 1, label: top ? `${top + 1}+` : 'Any number' });
+  return out;
+}
+function renderQuizOptions() {
+  let lost = false;
+  [['bays', 'maxBays'], ['workers', 'maxWorkers']].forEach(([qid, key]) => {
+    const group = document.querySelector(`.quiz-options[data-qid="${qid}"]`); if (!group) return;
+    const ranges = quizRanges(key), sig = JSON.stringify(ranges);
+    if (group.dataset.sig !== sig) {
+      group.dataset.sig = sig;
+      group.innerHTML = ranges.map(r => `<button type="button" class="quiz-opt" data-val="${r.val}">${r.label}</button>`).join('');
+    }
+    if (quizAnswers[qid] !== null) {
+      const b = group.querySelector(`.quiz-opt[data-val="${quizAnswers[qid]}"]`);
+      if (b) b.classList.add('selected'); else { quizAnswers[qid] = null; lost = true; }
+    }
+  });
+  const box = document.getElementById('quizResult');
+  if (lost && box) box.classList.remove('open');
+  else if (box && box.classList.contains('open')) recommendPlan();      // prices or limits may have changed
+}
+let quizWired = false;
 function initQuiz() {
-  document.querySelectorAll('.quiz-options').forEach(group => {
-    group.querySelectorAll('.quiz-opt').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const qid = group.dataset.qid;
-        const val = btn.dataset.val;
-        quizAnswers[qid] = qid === 'branches' ? val : parseInt(val, 10);
-        // Visual selection
-        group.querySelectorAll('.quiz-opt').forEach(b => b.classList.remove('selected'));
-        btn.classList.add('selected');
-        // Auto-compute the recommendation once all 3 are answered
-        if (quizAnswers.bays !== null && quizAnswers.workers !== null && quizAnswers.branches !== null) {
-          recommendPlan();
-        }
-      });
-    });
+  renderQuizOptions();
+  const wrap = document.getElementById('quizWrap'); if (!wrap || quizWired) return;
+  quizWired = true;
+  wrap.addEventListener('click', e => {
+    const btn = e.target.closest('.quiz-opt'), group = btn && btn.closest('.quiz-options'); if (!group) return;
+    const qid = group.dataset.qid, val = btn.dataset.val;
+    quizAnswers[qid] = qid === 'branches' ? val : parseInt(val, 10);
+    // Visual selection
+    group.querySelectorAll('.quiz-opt').forEach(b => b.classList.remove('selected'));
+    btn.classList.add('selected');
+    // Auto-compute the recommendation once all 3 are answered
+    if (quizAnswers.bays !== null && quizAnswers.workers !== null && quizAnswers.branches !== null) recommendPlan();
   });
 }
 
@@ -3733,13 +3750,15 @@ function recommendPlan() {
   const plans = S.plans.filter(p => p.active).sort((a,b) => a.monthly - b.monthly);
   if (!plans.length) return;
   const { bays, workers, branches } = quizAnswers;
+  const covers = p => p.maxBays >= bays && p.maxWorkers >= workers;
+  const multiBranch = p => Number(p.maxBranches) > 1 || (p.features || []).some(f => /branches|multi-branch/i.test(f));
   let pick;
-  // Rule: multi-branch always wants the largest plan available
   if (branches === 'multi') {
-    pick = plans[plans.length - 1];
+    // the cheapest plan that offers branches and covers their numbers; otherwise the largest plan
+    pick = plans.find(p => multiBranch(p) && covers(p)) || plans.filter(multiBranch).pop() || plans[plans.length - 1];
   } else {
     // Smallest plan whose limits cover their needs
-    pick = plans.find(p => p.maxBays >= bays && p.maxWorkers >= workers) || plans[plans.length - 1];
+    pick = plans.find(covers) || plans[plans.length - 1];
   }
   // Build the reasoning sentence
   const reasons = [];
@@ -3748,7 +3767,8 @@ function recommendPlan() {
   } else {
     reasons.push(`<b>${pick.name}</b> fits up to <b>${pick.maxBays >= 999 ? 'unlimited' : pick.maxBays}</b> bays and <b>${pick.maxWorkers >= 999 ? 'unlimited' : pick.maxWorkers}</b> workers`);
   }
-  reasons.push(`leaving headroom as you grow`);
+  if (covers(pick)) reasons.push(`leaving headroom as you grow`);
+  else reasons.push(`but your numbers are above its limits — <a href="mailto:support@garagepro.me">contact us</a> for a larger setup`);
 
   const cycle = S.billingCycle || 'monthly';
   const price = planCyclePrice(pick, cycle);
@@ -4534,6 +4554,7 @@ function renderFxTable() {
 }
 window.renderFxTable = renderFxTable;
 function renderPlansGrid() {
+  try { renderQuizOptions(); } catch (e) { console.warn('[quiz]', e); }      // keep the plan finder in step with the catalogue
   const g = document.getElementById('plansGrid');
   if (!g) return;
   const active = S.plans.filter(p => p.active);
