@@ -1005,7 +1005,7 @@ html,body{max-width:100%;overflow-x:hidden}
     </div>
     <!-- login -->
     <form class="mform active" id="loginForm" onsubmit="doLogin(event)">
-      <div><label>Username or Email</label><input id="li-user" type="text" placeholder="garagepro123 or email" autocomplete="username" required /></div>
+      <div><label>Email</label><input id="li-user" type="email" placeholder="you@yourworkshop.com" autocomplete="username" required /></div>
       <div>
         <label>Password</label>
         <input id="li-pass" type="password" placeholder="••••••••" autocomplete="current-password" required />
@@ -1512,36 +1512,10 @@ html,body{max-width:100%;overflow-x:hidden}
 
     <!-- ACCOUNT TAB -->
     <div class="admin-tab" id="tab-account">
-      <div class="atab-title">Account Settings</div>
-      <div class="atab-sub">Change your admin login credentials.</div>
-      <div id="credsBanner"></div>
-      <div class="settings-section">
-        <h4>Change Username</h4>
-        <div class="form-group"><label>New Username</label><input id="newUser" type="text" placeholder="New admin username" /></div>
-        <div class="form-group"><label>Current Password (to confirm)</label><input id="newUserPass" type="password" placeholder="••••••••" /></div>
-        <button class="form-btn form-btn-save" onclick="saveUsername()">Update Username</button>
-        <div class="success-msg" id="userMsg"></div>
-      </div>
-      <div class="settings-section" style="max-width:680px">
-        <h4>Admin Accounts</h4>
-        <p style="color:var(--dim);font-size:13.5px;margin-bottom:18px;line-height:1.6">Add additional admin accounts so others on your team can manage the site. All admins have equal permissions. The <b>primary admin</b> is the one configured in this tab — additional admins are stored in the <code style="background:var(--bg2);padding:1px 5px;border-radius:4px;color:var(--acc2);font-size:12px">admins</code> Firestore collection.</p>
-        <div class="form-row">
-          <div class="form-group"><label>New admin username</label><input id="newAdminUser" type="text" placeholder="raj" autocomplete="off" /></div>
-          <div class="form-group"><label>Password</label><input id="newAdminPass" type="password" placeholder="At least 6 characters" autocomplete="new-password" /></div>
-        </div>
-        <button class="form-btn form-btn-save" onclick="addAdminAccount()">Add Admin</button>
-        <div class="success-msg" id="adminAddMsg"></div>
-        <div id="adminList" style="margin-top:18px"></div>
-      </div>
-
-      <div class="settings-section">
-        <h4>Change Password</h4>
-        <div class="form-group"><label>Current Password</label><input id="oldPass" type="password" placeholder="••••••••" /></div>
-        <div class="form-group"><label>New Password</label><input id="newPass" type="password" placeholder="••••••••" /></div>
-        <div class="form-group"><label>Confirm New Password</label><input id="newPassConf" type="password" placeholder="••••••••" /></div>
-        <button class="form-btn form-btn-save" onclick="savePassword()">Update Password</button>
-        <div class="success-msg" id="passMsg"></div>
-      </div>
+      <div class="atab-title">Account</div>
+      <div class="atab-sub">Admin access uses your real sign-in. There is no separate admin password.</div>
+      <div id="adminAccountBody"></div>
+    </div>
     </div>
   </div>
 </div>
@@ -2464,22 +2438,16 @@ function toggleGpTheme() {
 //  STATE  (localStorage-backed)
 // ══════════════════════════════════════════
 const KEYS = {
-  creds:'gp_creds', accounts:'gp_accounts',
+  accounts:'gp_accounts',
   purchases:'gp_purchases', reviews:'gp_reviews',
   price:'gp_price', priceNote:'gp_priceNote',
   licenses:'gp_licenses', billing:'gp_billing',
   fbConfig:'gp_fbConfig', downloadUrl:'gp_downloadUrl',
   downloadName:'gp_downloadName', downloadVersion:'gp_downloadVersion',
   plans:'gp_plans', currency:'gp_currency', cycle:'gp_cycle',
-  credsChanged:'gp_credsChanged', cloudFnUrl:'gp_cloudFnUrl',
+  cloudFnUrl:'gp_cloudFnUrl',
   demo:'gp_demo', email:'gp_email', supportWa:'gp_supportWa'
 };
-
-// Fallback admin credentials. These work ONLY while S.credsChanged is false.
-// As soon as the admin updates their username or password in the panel, this
-// pair is invalidated.
-const FALLBACK_ADMIN = { username: 'TEST', password: '1234' };
-const ORIGINAL_ADMIN = { username: 'garagepro123', password: '12345' };
 
 // Currency table (INR is base = 1.0). Rates are rough; admin can tweak.
 const CURRENCIES = {
@@ -2522,12 +2490,12 @@ const DEFAULT_PLANS = [
     id:'standard',
     name:'Standard',
     tag:'Growing workshop',
-    monthly: 999, yearly: 9990,
+    monthly: 250, yearly: 2500,
     cycles: ['monthly','yearly'],
-    maxBays: 3, maxWorkers: 5, maxBookings: 999,
+    maxBays: 20, maxWorkers: 20, maxBookings: 999,
     features: [
-      'Up to 3 bays',
-      '5 workers',
+      'Up to 20 bays',
+      '20 workers',
       'Everything in Solo',
       'WhatsApp updates'
     ],
@@ -2537,12 +2505,12 @@ const DEFAULT_PLANS = [
     id:'workshop',
     name:'Workshop',
     tag:'Full-floor control',
-    monthly: 2499, yearly: 24990,
+    monthly: 1000, yearly: 10000,
     cycles: ['monthly','yearly'],
-    maxBays: 6, maxWorkers: 10, maxBookings: 999,
+    maxBays: 50, maxWorkers: 50, maxBookings: 999,
     features: [
-      'Up to 6 bays',
-      '10 workers',
+      'Up to 50 bays',
+      '50 workers',
       'Everything in Standard',
       'Reports & timesheets'
     ],
@@ -2622,7 +2590,6 @@ const AV_GRADS = [
 ];
 
 let S = {
-  creds: {username:'garagepro123', password:'12345'},
   accounts: [],
   purchases: [],
   reviews: [...DEFAULT_REVIEWS],
@@ -2646,7 +2613,6 @@ let S = {
   billingCycle: 'monthly',          // 'monthly' | 'weekly'
   detectedCountry: null,            // ISO-2 from IP lookup
   supportWhatsApp: '',              // support WhatsApp number (admin-set) — shown in footer as a wa.me link
-  credsChanged: false,              // true once admin updates username or password
   cloudFnUrl: '',                   // Base URL for Firebase Cloud Functions (e.g. https://us-central1-xxxx.cloudfunctions.net)
   demo: {
     enabled:  true,                 // show the "Start Free Trial" CTA
@@ -2686,7 +2652,6 @@ let fbLastSyncTs = null;
 
 function load() {
   try {
-    const c = localStorage.getItem(KEYS.creds); if(c) S.creds = JSON.parse(c);
     const a = localStorage.getItem(KEYS.accounts); if(a) S.accounts = JSON.parse(a);
     const p = localStorage.getItem(KEYS.purchases); if(p) S.purchases = JSON.parse(p);
     const r = localStorage.getItem(KEYS.reviews); if(r) S.reviews = JSON.parse(r);
@@ -2707,17 +2672,19 @@ function load() {
     const cur = localStorage.getItem(KEYS.currency); if(cur && CURRENCIES[cur]) S.currency = cur;   // an old saved USD/EUR etc. falls back to INR
     const cyc = localStorage.getItem(KEYS.cycle); if(cyc) S.billingCycle = cyc;
     sanitizePlans();
-    const cch = localStorage.getItem(KEYS.credsChanged); if(cch === 'true') S.credsChanged = true;
     const cfu = localStorage.getItem(KEYS.cloudFnUrl); if(cfu) S.cloudFnUrl = cfu;
     const dmo = localStorage.getItem(KEYS.demo); if(dmo) S.demo = Object.assign({}, S.demo, JSON.parse(dmo));
     const eml = localStorage.getItem(KEYS.email); if(eml) S.email = Object.assign({}, S.email, JSON.parse(eml));
     const swa = localStorage.getItem(KEYS.supportWa); if(swa !== null) S.supportWhatsApp = swa;
     const sess = sessionStorage.getItem('gp_user'); if(sess) currentUser = JSON.parse(sess);
+    // admin access is never restored from browser storage: it comes only from a real Firebase sign-in listed in admin_uids
+    if (currentUser && currentUser.isAdmin) currentUser = null;
+    // forget the passwords older versions of this page kept on the device
+    ['gp_creds', 'gp_credsChanged'].forEach(k => localStorage.removeItem(k)); sessionStorage.removeItem('gp_adm');
   } catch(e){}
 }
 function save() {
   try {
-    localStorage.setItem(KEYS.creds, JSON.stringify(S.creds));
     localStorage.setItem(KEYS.accounts, JSON.stringify(S.accounts));
     localStorage.setItem(KEYS.purchases, JSON.stringify(S.purchases));
     localStorage.setItem(KEYS.reviews, JSON.stringify(S.reviews));
@@ -2733,7 +2700,6 @@ function save() {
     localStorage.setItem('gp_plansVersion', String(PLANS_VERSION));
     localStorage.setItem(KEYS.currency, S.currency);
     localStorage.setItem(KEYS.cycle, S.billingCycle);
-    localStorage.setItem(KEYS.credsChanged, S.credsChanged ? 'true' : 'false');
     localStorage.setItem(KEYS.cloudFnUrl, S.cloudFnUrl || '');
     localStorage.setItem(KEYS.demo, JSON.stringify(S.demo || {}));
     localStorage.setItem(KEYS.email, JSON.stringify(S.email || {}));
@@ -2805,77 +2771,12 @@ function switchAuthTab(t) {
   ['loginErr','signupErr','resetErr'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = ''; });
   const ok = document.getElementById('resetOk'); if (ok) { ok.textContent = ''; ok.style.display = 'none'; }
 }
-// Password admins have no Firebase Auth identity, so the Customers tab asks
-// the adminListCustomers Cloud Function (which re-verifies these credentials
-// server-side) instead of reading Firestore directly. Kept for this tab
-// session only.
-function rememberAdminCreds(u, p) { try { sessionStorage.setItem('gp_adm', JSON.stringify({ u, p })); } catch (_) {} }
-async function loadCustomersViaFunction() {
-  let creds = null;
-  try { creds = JSON.parse(sessionStorage.getItem('gp_adm') || 'null'); } catch (_) {}
-  if (!creds || !S.cloudFnUrl) return false;
-  try {
-    const r = await fetch(S.cloudFnUrl.replace(/\/+$/, '') + '/adminListCustomers', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: creds.u, password: creds.p })
-    });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const j = await r.json();
-    manualCustomers = (j.customers || []).map(c => ({
-      uid: c.uid, name: c.name, email: c.email, garageName: c.garageName, phone: c.phone, heardFrom: c.heardFrom || '', heardFromOther: c.heardFromOther || '',
-      _createdAt: c.createdAt, _lastLogin: c.lastActiveAt
-    })).sort((a,b) => (a.name || '').localeCompare(b.name || ''));
-    usersListenerError = '';
-    return true;
-  } catch (e) { console.warn('adminListCustomers failed:', e); return false; }
-}
 async function doLogin(e) {
   e.preventDefault();
   const u   = document.getElementById('li-user').value.trim();
   const p   = document.getElementById('li-pass').value;
   const err = document.getElementById('loginErr');
   err.textContent = '';
-
-  // ── Admin login (localStorage-based, separate from Firebase Auth) ──
-  // Primary admin (from siteConfig/admin)
-  if (u === S.creds.username && p === S.creds.password) {
-    currentUser = {name: S.creds.username, isAdmin: true};
-    rememberAdminCreds(u, p);
-    sessionStorage.setItem('gp_user', JSON.stringify(currentUser));
-    closeAuth();
-    renderNav();
-    auditLog('admin_signin', S.creds.username, 'primary admin');
-    showToast('Signed in as admin', 'good');
-    if (pendingAction) handleDownload(pendingAction, currentUser);
-    return;
-  }
-  // Additional admins (from /admins collection)
-  const extra = extraAdmins.find(a => a.username === u && a.password === p);
-  if (extra) {
-    currentUser = {name: extra.username, isAdmin: true, isExtraAdmin: true};
-    rememberAdminCreds(u, p);
-    sessionStorage.setItem('gp_user', JSON.stringify(currentUser));
-    closeAuth();
-    renderNav();
-    auditLog('admin_signin', extra.username, 'additional admin');
-    showToast(`Signed in as admin (${extra.username})`, 'good');
-    if (pendingAction) handleDownload(pendingAction, currentUser);
-    return;
-  }
-  // Default-creds fallback while admin hasn't changed them yet
-  if (!S.credsChanged) {
-    const matchesFallback = (u === FALLBACK_ADMIN.username && p === FALLBACK_ADMIN.password);
-    const matchesOriginal = (u === ORIGINAL_ADMIN.username && p === ORIGINAL_ADMIN.password);
-    if (matchesFallback || matchesOriginal) {
-      currentUser = {name: u, isAdmin: true, isFallback: true};
-      sessionStorage.setItem('gp_user', JSON.stringify(currentUser));
-      closeAuth();
-      renderNav();
-      showToast('Signed in with default credentials — please change them in the Account tab', 'good');
-      if (pendingAction) handleDownload(pendingAction, currentUser);
-      return;
-    }
-  }
 
   // ── User login via Firebase Auth ──
   if (!fbAuth) { err.textContent = 'Site not connected to Firebase yet. Contact support.'; return; }
@@ -3165,16 +3066,13 @@ async function doSignup(e) {
   }
 }
 function doLogout() {
-  const wasAdmin = currentUser && currentUser.isAdmin;
   currentUser = null;
   currentSubscription = null;
   if (fbSubUnsub) { try { fbSubUnsub(); } catch(e){} fbSubUnsub = null; }
   sessionStorage.removeItem('gp_user');
   closeAdminPanel();
   closeUserDashboard();
-  // Sign out of Firebase Auth too (for non-admin sessions). For admin we keep
-  // the Firebase Auth user untouched in case there's one parallel.
-  if (!wasAdmin && fbAuth && fbAuth.currentUser) {
+  if (fbAuth && fbAuth.currentUser) {
     fbAuth.signOut().catch(() => {});
   }
   renderNav();
@@ -3210,7 +3108,7 @@ document.getElementById('authModal').addEventListener('click', e => { if(e.targe
 //  ADMIN PANEL
 // ══════════════════════════════════════════
 function openAdminPanel() {
-  if (!currentUser || !currentUser.isAdmin) return;
+  if (!currentUser || !currentUser.isAdmin || !fbAuth || !fbAuth.currentUser || fbAuth.currentUser.uid !== currentUser.uid) return;
   // never count the admin's own browsing as a website visit
   try { localStorage.setItem('gp_notrack', '1'); } catch (e) {}
   trackerStop();
@@ -3239,7 +3137,7 @@ function switchAdminTab(tab) {
   if (tab === 'leads')     renderLeadsTab();
   if (tab === 'licenses')  renderLicensesTab();
   if (tab === 'refunds')   renderRefundsTab(true);
-  if (tab === 'customers') { renderCustomersTab(); if (usersListenerError) loadCustomersViaFunction().then(renderCustomersTab); }
+  if (tab === 'customers') renderCustomersTab();
   if (tab === 'firebase')  renderFirebaseTab();
   if (tab === 'plans')     renderAdminPlansGrid();
   if (tab === 'audit')     renderAuditTab();
@@ -3495,7 +3393,7 @@ function renderCustomersTab() {
     <div class="atab-stat"><div class="n">${none}</div><div class="l">No license yet</div></div>`;
 
   if (!list.length) {
-    document.getElementById('customerTable').innerHTML = `<div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg><p>${manualCustomers.length ? 'No customers match that search.' : (usersListenerError === 'permission-denied' ? 'Can\'t load customers. Deploy the adminListCustomers Cloud Function (firebase deploy --only functions) and set the Cloud Functions URL in the Firebase tab — or link a real admin identity there.' : 'No customers signed up yet.')}</p></div>`;
+    document.getElementById('customerTable').innerHTML = `<div class="empty-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg><p>${manualCustomers.length ? 'No customers match that search.' : (usersListenerError === 'permission-denied' ? 'Can\'t load customers. Check that this account is listed in admin_uids and that the latest firestore.rules are published.' : 'No customers signed up yet.')}</p></div>`;
     return;
   }
   const arrow = key => customerSortKey !== key ? '<span style="opacity:.3">↕</span>' : (customerSortDir === 'asc' ? '↑' : '↓');
@@ -4326,80 +4224,23 @@ function triggerDownload() {
 
 // ── Account ──
 function renderAdminAccount() {
-  document.getElementById('newUser').value = S.creds.username;
-  renderAdminCredsBanner();
-  renderAdminList();
+  const el = document.getElementById('adminAccountBody'); if (!el) return;
+  const u = fbAuth && fbAuth.currentUser;
+  el.innerHTML = `<div class="settings-section" style="max-width:680px"><h4>Signed in</h4>
+      <p style="color:var(--dim);font-size:14px;margin-bottom:12px">${escapeHtml((u && (u.email || u.uid)) || '—')}</p>
+      <button class="form-btn form-btn-save" type="button" onclick="adminResetPassword()">Email me a password reset link</button></div>
+    <div class="settings-section" style="max-width:680px"><h4>Adding or removing an admin</h4>
+      <ol style="color:var(--dim);font-size:13.5px;line-height:1.8;margin-left:18px">
+        <li>The person creates a normal Garage Pro account (their own email and a strong password).</li>
+        <li>In the Firebase console → Authentication, copy their <b>User UID</b>.</li>
+        <li>In Firestore, add a document to <code>admin_uids</code> whose ID is that UID (any field inside is fine).</li>
+        <li>To remove an admin, delete that document.</li>
+      </ol></div>`;
 }
-function renderAdminCredsBanner() {
-  const b = document.getElementById('credsBanner');
-  if (!b) return;
-  if (!S.credsChanged) {
-    // Default credentials still active — warn the admin
-    b.innerHTML = `
-      <div style="background:rgba(var(--tint-rgb),.10);border:1px solid rgba(var(--tint-rgb),.32);border-radius:12px;padding:18px 20px;margin-bottom:22px;max-width:560px">
-        <div style="display:flex;align-items:flex-start;gap:12px">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="22" height="22" style="color:var(--acc2);flex:none;margin-top:1px"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg>
-          <div>
-            <div style="font-family:var(--fd);font-weight:700;font-size:15px;margin-bottom:4px;color:var(--acc2)">Default credentials are still active</div>
-            <div style="font-size:13.5px;color:var(--dim);line-height:1.6">Anyone can sign in as admin using <code style="background:var(--bg2);padding:1px 6px;border-radius:4px;color:var(--acc2);font-size:12.5px">TEST</code> / <code style="background:var(--bg2);padding:1px 6px;border-radius:4px;color:var(--acc2);font-size:12.5px">1234</code> (or the original <code style="background:var(--bg2);padding:1px 6px;border-radius:4px;color:var(--acc2);font-size:12.5px">garagepro123</code> / <code style="background:var(--bg2);padding:1px 6px;border-radius:4px;color:var(--acc2);font-size:12.5px">12345</code>). Change the username <i>or</i> password below to disable these. Your new credentials are saved to Firebase so they work on every device.</div>
-          </div>
-        </div>
-      </div>`;
-  } else {
-    b.innerHTML = `
-      <div style="background:rgba(var(--tint-rgb),.08);border:1px solid rgba(var(--tint-rgb),.28);border-radius:12px;padding:14px 18px;margin-bottom:22px;max-width:560px;display:flex;align-items:center;gap:11px;font-size:13.5px;color:var(--teal)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" width="18" height="18" style="flex:none"><path d="M20 6 9 17l-5-5"/></svg>
-        <span><b>Credentials secured.</b> Default <code style="background:var(--bg2);padding:1px 6px;border-radius:4px;font-size:12px">TEST</code> / <code style="background:var(--bg2);padding:1px 6px;border-radius:4px;font-size:12px">1234</code> login is disabled. Only your custom credentials will work.</span>
-      </div>`;
-  }
+function adminResetPassword() {
+  const email = fbAuth && fbAuth.currentUser && fbAuth.currentUser.email; if (!email) return;
+  fbAuth.sendPasswordResetEmail(email).then(() => showToast('Password reset link sent to ' + email, 'good')).catch(e => showToast(e.message || 'Could not send', 'bad'));
 }
-function saveUsername() {
-  const nu = document.getElementById('newUser').value.trim();
-  const cp = document.getElementById('newUserPass').value;
-  const msg = document.getElementById('userMsg');
-  if (!nu) { msg.style.color='#ff6b6b'; msg.textContent='Username cannot be empty.'; return; }
-  // Accept the current real password OR (while still on defaults) any
-  // of the fallback passwords, so the first-time setup just works.
-  const passOk = cp === S.creds.password
-    || (!S.credsChanged && (cp === FALLBACK_ADMIN.password || cp === ORIGINAL_ADMIN.password));
-  if (!passOk) { msg.style.color='#ff6b6b'; msg.textContent='Incorrect current password.'; return; }
-  S.creds.username = nu;
-  // First successful change locks out the fallback credentials
-  S.credsChanged = true;
-  currentUser.name = nu;
-  currentUser.isFallback = false;
-  sessionStorage.setItem('gp_user', JSON.stringify(currentUser));
-  save(); renderNav();
-  syncAdminCredsToFirebase();
-  renderAdminCredsBanner();
-  msg.style.color='var(--teal)'; msg.textContent='Username updated! The default TEST/1234 login no longer works.';
-  setTimeout(()=>{ msg.textContent=''; }, 3000);
-}
-function savePassword() {
-  const op = document.getElementById('oldPass').value;
-  const np = document.getElementById('newPass').value;
-  const nc = document.getElementById('newPassConf').value;
-  const msg = document.getElementById('passMsg');
-  // Same fallback logic as username
-  const passOk = op === S.creds.password
-    || (!S.credsChanged && (op === FALLBACK_ADMIN.password || op === ORIGINAL_ADMIN.password));
-  if (!passOk) { msg.style.color='#ff6b6b'; msg.textContent='Current password is incorrect.'; return; }
-  if (np.length < 4) { msg.style.color='#ff6b6b'; msg.textContent='New password must be at least 4 characters.'; return; }
-  if (np !== nc) { msg.style.color='#ff6b6b'; msg.textContent='New passwords do not match.'; return; }
-  S.creds.password = np;
-  S.credsChanged = true;
-  currentUser.isFallback = false;
-  sessionStorage.setItem('gp_user', JSON.stringify(currentUser));
-  save();
-  syncAdminCredsToFirebase();
-  renderAdminCredsBanner();
-  document.getElementById('oldPass').value='';
-  document.getElementById('newPass').value='';
-  document.getElementById('newPassConf').value='';
-  msg.style.color='var(--teal)'; msg.textContent='Password updated! The default TEST/1234 login no longer works.';
-  setTimeout(()=>{ msg.textContent=''; }, 3000);
-}
-
 // ══════════════════════════════════════════
 //  MAIN PAGE RENDERS
 // ══════════════════════════════════════════
@@ -5417,10 +5258,7 @@ function subscribeAllUsersFromFirebase() {
     console.warn('Users listener:', e);
     usersListenerError = (e && e.code) || 'error';
     manualCustomers = [];
-    // Not a real Firebase admin → fetch through the server-side function.
-    loadCustomersViaFunction().then(() => {
-      if (document.getElementById('tab-customers')?.classList.contains('active')) renderCustomersTab();
-    });
+    if (document.getElementById('tab-customers')?.classList.contains('active')) renderCustomersTab();
   });
 }
 
@@ -6774,7 +6612,6 @@ function initFirebase() {
       fbAuthUnsub = fbAuth.onAuthStateChanged(handleAuthStateChanged);
     }
     subscribeLicensesFromFirebase();
-    loadAdminCredsFromFirebase().then(() => subscribeAdminCredsFromFirebase());
     // Live-sync site settings (download URL, price, currency) so admin changes
     // on one device propagate to every other device automatically.
     subscribeSiteSettingsFromFirebase();
@@ -6782,7 +6619,6 @@ function initFirebase() {
     subscribeAllUsersFromFirebase();
     subscribeAuditFromFirebase();
     subscribeDiscountsFromFirebase();
-    subscribeAdminsFromFirebase();
     return true;
   } catch(e) {
     console.error('Firebase init failed:', e);
@@ -6792,12 +6628,30 @@ function initFirebase() {
 
 // Called whenever the Firebase Auth user changes (sign-in, sign-out, refresh).
 // Updates currentUser unless an admin session is active in sessionStorage.
-function handleAuthStateChanged(fbUser) {
+// Admin = a signed-in Firebase account that has a document admin_uids/{uid} (added by hand in the Firebase console;
+// firestore.rules lets nobody write it, and only that account can read it).
+async function isAdminAccount(fbUser) {
+  try { return (await fbDb.collection('admin_uids').doc(fbUser.uid).get()).exists; } catch (e) { return false; }
+}
+async function handleAuthStateChanged(fbUser) {
+  if (fbUser && await isAdminAccount(fbUser)) {
+    if (!fbAuth.currentUser || fbAuth.currentUser.uid !== fbUser.uid) return;     // signed out again meanwhile
+    const fresh = !(currentUser && currentUser.isAdmin && currentUser.uid === fbUser.uid);
+    currentUser = { uid: fbUser.uid, email: fbUser.email, name: fbUser.displayName || fbUser.email || 'Admin', isAdmin: true };
+    sessionStorage.setItem('gp_user', JSON.stringify(currentUser));
+    if (usersListenerError) subscribeAllUsersFromFirebase();
+    subscribeAuditFromFirebase();
+    renderNav();
+    if (fresh) { auditLog('admin_signin', fbUser.email || fbUser.uid, 'admin_uids'); openAdminPanel(); }
+    return;
+  }
+  if (currentUser && currentUser.isAdmin) { currentUser = null; closeAdminPanel(); }
+  return handleCustomerAuth(fbUser);
+}
+function handleCustomerAuth(fbUser) {
   // A users listener rejected before any real Firebase sign-in existed stays
   // dead — restart it as soon as an identity appears (admin linking flow).
   if (fbUser && usersListenerError) subscribeAllUsersFromFirebase();
-  // Don't touch admin sessions — those are tracked separately via sessionStorage
-  if (currentUser && currentUser.isAdmin) return;
   if (fbUser) {
     currentUser = {
       uid:     fbUser.uid,
@@ -6948,14 +6802,7 @@ function renderFirebaseTab() {
 // ══════════════════════════════════════════
 //  REAL ADMIN IDENTITY (admin_uids)
 // ══════════════════════════════════════════
-// The admin login above (username/password against S.creds) is a purely
-// client-side check with no Firebase Auth behind it — which is exactly why
-// users/{uid} in firestore.rules used to have to be world-readable/writable
-// (a rule can only check request.auth, and there was none to check). This
-// section links the signed-in admin to a REAL Firebase Auth identity, which
-// firestore.rules' isRealAdmin() checks via the admin_uids collection —
-// letting users/{uid} finally be locked down without breaking the admin
-// panel's ability to see customers or issue licenses.
+// Admin access is a real Firebase account listed in admin_uids (see handleAuthStateChanged); firestore.rules checks the same.
 async function linkAdminIdentity() {
   if (!fbAuth || !fbDb) { showToast('Site not connected to Firebase yet.', 'bad'); return; }
   try {
@@ -7135,103 +6982,6 @@ function syncLicenseToFirebase(lic, acc) {
 }
 
 // ── Lightweight sync helpers for the other collections ──
-// ══════════════════════════════════════════
-//  MULTI-ADMIN ACCOUNTS
-// ══════════════════════════════════════════
-// Extra admin accounts beyond the primary one in siteConfig/admin.
-// Stored at admins/{username} with { username, password, createdAt, createdBy }.
-let extraAdmins = [];
-let fbAdminsUnsub = null;
-
-function subscribeAdminsFromFirebase() {
-  if (!fbDb) return;
-  if (fbAdminsUnsub) { try { fbAdminsUnsub(); } catch(e){} fbAdminsUnsub = null; }
-  fbAdminsUnsub = fbDb.collection('admins').onSnapshot(snap => {
-    extraAdmins = [];
-    snap.forEach(doc => {
-      const d = doc.data() || {};
-      extraAdmins.push({
-        username:  doc.id,
-        password:  d.password || '',
-        createdAt: d.createdAt && d.createdAt.toDate ? d.createdAt.toDate().toISOString() : null,
-        createdBy: d.createdBy || 'admin'
-      });
-    });
-    extraAdmins.sort((a,b) => (a.username || '').localeCompare(b.username || ''));
-    if (document.getElementById('tab-account') && document.getElementById('tab-account').classList.contains('active')) {
-      renderAdminList();
-    }
-  }, e => console.warn('Admins listener:', e));
-}
-
-function renderAdminList() {
-  const el = document.getElementById('adminList');
-  if (!el) return;
-  // Always include the primary admin at the top
-  const rows = [{
-    username:  S.creds.username,
-    primary:   true,
-    createdAt: '—',
-    createdBy: 'system'
-  }, ...extraAdmins.map(a => ({...a, primary: false}))];
-  el.innerHTML = `<table class="ptable" style="font-size:13px">
-    <thead><tr><th>Username</th><th>Type</th><th>Created</th><th>By</th><th></th></tr></thead>
-    <tbody>${rows.map(a => `<tr>
-      <td><b>${a.username}</b></td>
-      <td>${a.primary
-        ? '<span style="font-size:11px;font-weight:700;padding:2px 7px;border-radius:5px;background:rgba(var(--tint-rgb),.16);color:var(--acc2);border:1px solid rgba(var(--tint-rgb),.28)">PRIMARY</span>'
-        : '<span style="font-size:11px;font-weight:700;padding:2px 7px;border-radius:5px;background:rgba(120,140,255,.14);color:#9db0ff;border:1px solid rgba(120,140,255,.28)">ADDITIONAL</span>'}</td>
-      <td style="color:var(--faint)">${a.createdAt && a.createdAt !== '—' ? new Date(a.createdAt).toLocaleDateString('en-IN', {day:'numeric',month:'short',year:'numeric'}) : '—'}</td>
-      <td style="color:var(--faint)">${a.createdBy}</td>
-      <td style="text-align:right">${a.primary
-        ? '<span style="color:var(--faint);font-size:12px">Edit above</span>'
-        : `<button class="tiny-btn danger" onclick="removeAdminAccount('${a.username.replace(/'/g, "\\'")}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" width="12" height="12"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>Remove</button>`}</td>
-    </tr>`).join('')}</tbody>
-  </table>`;
-}
-
-async function addAdminAccount() {
-  if (!fbDb) { showToast('Connect Firebase first', 'bad'); return; }
-  const msg = document.getElementById('adminAddMsg');
-  const username = (document.getElementById('newAdminUser').value || '').trim();
-  const password = document.getElementById('newAdminPass').value;
-  if (!username || username.length < 3)  { msg.style.color = '#ff6b6b'; msg.textContent = 'Username must be 3+ characters.'; return; }
-  if (!password || password.length < 6)  { msg.style.color = '#ff6b6b'; msg.textContent = 'Password must be 6+ characters.'; return; }
-  // Can't reuse the primary admin's username
-  if (username === S.creds.username) { msg.style.color = '#ff6b6b'; msg.textContent = 'That username is the primary admin — pick another.'; return; }
-  // Or another existing admin
-  if (extraAdmins.find(a => a.username === username)) { msg.style.color = '#ff6b6b'; msg.textContent = 'An admin with that username already exists.'; return; }
-  try {
-    await fbDb.collection('admins').doc(username).set({
-      username, password,
-      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-      createdBy: currentUser ? currentUser.name : 'admin'
-    });
-    auditLog('add_admin', username, '');
-    document.getElementById('newAdminUser').value = '';
-    document.getElementById('newAdminPass').value = '';
-    msg.style.color = 'var(--teal)'; msg.textContent = `Admin "${username}" added.`;
-    setTimeout(() => { msg.textContent = ''; }, 2500);
-  } catch (e) {
-    msg.style.color = '#ff6b6b'; msg.textContent = 'Failed: ' + (e.message || 'unknown');
-  }
-}
-async function removeAdminAccount(username) {
-  const ok = await customConfirm({
-    title: `Remove admin "${username}"?`,
-    body:  'They will be unable to sign in to the admin panel.',
-    okText:'Remove admin', danger:true
-  });
-  if (!ok) return;
-  try {
-    await fbDb.collection('admins').doc(username).delete();
-    auditLog('remove_admin', username, '');
-    showToast(`Admin "${username}" removed`, 'good');
-  } catch (e) {
-    showToast('Failed: ' + (e.message || 'unknown'), 'bad');
-  }
-}
-
 // ══════════════════════════════════════════
 //  DISCOUNT CODES
 // ══════════════════════════════════════════
@@ -7639,21 +7389,6 @@ function deleteLicenseFromFirebase(lic) {
   fbDb.collection('licenses').doc(lic.key).delete().catch(e => console.warn('FB delete error:', e));
 }
 
-// ── Admin credentials in Firebase ──
-// Stored at  siteConfig/admin  so the same credentials work across browsers
-// and devices. While `changed` is false the TEST/1234 fallback also works;
-// once it flips to true (admin edits username or password) the fallback is dead.
-function syncAdminCredsToFirebase() {
-  if (!fbDb) return;
-  fbDb.collection('siteConfig').doc('admin').set({
-    username: S.creds.username,
-    password: S.creds.password,
-    changed: !!S.credsChanged,
-    updatedAt: new Date().toISOString()
-  }).then(() => { fbLastError = null; refreshFirebaseStatus(); })
-    .catch(e => { handleFirebaseError('Admin creds write', e); });
-}
-
 // ── ALL COLLECTIONS ──
 // On connect we forcibly create every collection by writing a marker doc, then
 // backfill every row of local data. This way the Firestore console shows the
@@ -7674,14 +7409,6 @@ function bootstrapFirebaseCollections() {
   if (!fbDb) return Promise.resolve();
   const now = new Date().toISOString();
   const writes = [];
-
-  // 1) siteConfig/admin — credentials
-  writes.push(fbDb.collection('siteConfig').doc('admin').set({
-    username: S.creds.username,
-    password: S.creds.password,
-    changed: !!S.credsChanged,
-    updatedAt: now
-  }));
 
   // 2) siteConfig/site — pricing, downloads, currency, country
   writes.push(fbDb.collection('siteConfig').doc('site').set({
@@ -7816,43 +7543,6 @@ function licenseToDoc(lic, acc) {
     cardLast4: acc ? (acc.cardLast4 || null) : null
   };
 }
-function loadAdminCredsFromFirebase() {
-  if (!fbDb) return Promise.resolve();
-  return fbDb.collection('siteConfig').doc('admin').get().then(doc => {
-    if (!doc.exists) {
-      // First time this Firebase project is used — push current local creds up
-      // so future visits read them back.
-      syncAdminCredsToFirebase();
-      return;
-    }
-    const d = doc.data() || {};
-    if (d.username) S.creds.username = d.username;
-    if (d.password) S.creds.password = d.password;
-    if (typeof d.changed === 'boolean') S.credsChanged = d.changed;
-    save();
-    renderAdminCredsBanner();
-    // If the user is currently signed in as the now-stale fallback name, keep them in
-  }).catch(e => console.warn('Admin creds FB load error:', e));
-}
-function subscribeAdminCredsFromFirebase() {
-  if (!fbDb) return;
-  try {
-    fbDb.collection('siteConfig').doc('admin').onSnapshot(doc => {
-      if (!doc.exists) return;
-      const d = doc.data() || {};
-      let touched = false;
-      if (d.username && d.username !== S.creds.username) { S.creds.username = d.username; touched = true; }
-      if (d.password && d.password !== S.creds.password) { S.creds.password = d.password; touched = true; }
-      if (typeof d.changed === 'boolean' && d.changed !== S.credsChanged) { S.credsChanged = d.changed; touched = true; }
-      if (touched) {
-        save();
-        renderAdminCredsBanner();
-        if (document.getElementById('tab-account') && document.getElementById('tab-account').classList.contains('active')) renderAdminAccount();
-      }
-    }, err => console.warn('Admin creds listener error:', err));
-  } catch(e) { console.warn('subscribe admin creds failed:', e); }
-}
-
 // ══════════════════════════════════════════
 //  ANALYTICS — visitor tracking (public side) + admin dashboards
 //  Stores NO IP address. Each visit is one doc in site_sessions/{sessionId}
