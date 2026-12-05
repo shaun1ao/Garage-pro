@@ -26717,6 +26717,352 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
   };
 })();
 </script>
+<script>
+// ═════════════════════════════════════════════════════════════════════════════
+//  JOB HISTORY (status log + timeline + customer summary) · OUTSIDE WORK (sublet) · PART LABELS · SUPPORT ACCESS · SERVICE BANNER
+// ═════════════════════════════════════════════════════════════════════════════
+(function () {
+  const esc = s => escapeHtml(String(s == null ? '' : s));
+  const g = id => document.getElementById(id);
+  const val = id => (g(id) ? g(id).value : '');
+  const S = () => (D.settings || (D.settings = {}));
+  const cur = () => { try { return _cur(); } catch (_) { return ''; } };
+  const money = n => cur() + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  const today = () => todayStr();
+  const SVG = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const inp = 'width:100%;padding:10px 12px;border-radius:9px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:14px';
+  // times stored with nowStr() are UTC "YYYY-MM-DD HH:MM:SS"; show them in the viewer's own time
+  const tms = v => { if (!v) return 0; if (typeof v === 'object' && v.toMillis) return v.toMillis(); const s = String(v).trim(); const t = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(s) ? Date.parse(s.replace(' ', 'T') + (s.length <= 19 ? 'Z' : '')) : Date.parse(s); return Number.isNaN(t) ? 0 : t; };
+  const when = t => t ? new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const dmy = iso => { try { return new Date(String(iso).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); } catch (_) { return iso || ''; } };
+  const me = () => (currentWorker && currentWorker.name) || '';
+  const jobById = id => (D.jobs || []).find(x => x.id === id);
+  const bookingOf = j => (D.bookings || []).find(b => b.id === j.booking_id) || {};
+  const invOf = j => (D.invoices || []).find(i => i.job_id === j.id && !i.is_estimate) || (D.invoices || []).find(i => i.job_id === j.id);
+
+  // ───────── tab plumbing ─────────
+  const TABS = [];
+  function addTab(id, label, svg, roles, enabled, draw) {
+    try { roles.forEach(r => { if (DEFAULT_ROLE_PERMS[r] && !DEFAULT_ROLE_PERMS[r].includes(id)) DEFAULT_ROLE_PERMS[r].push(id); }); if (!ALL_TABS.some(t => t.id === id)) ALL_TABS.push({ id, label }); TAB_TITLES[id] = label; } catch (e) { console.warn('[tab perms]', id, e); }
+    const base = window.canSee, can = () => { try { return enabled() && !isChainHQMode() && base(id); } catch (_) { return false; } };
+    window.canSee = function (t) { return t === id ? can() : base.apply(this, arguments); };
+    TABS.push({ id, label, svg, can, draw });
+  }
+  function ensureUi() {
+    TABS.forEach(T => {
+      const nav = document.querySelector(`.snav[data-tab="${T.id}"]`), panel = g('tab-' + T.id);
+      if (!T.can()) { if (nav) nav.remove(); if (panel) panel.remove(); return; }
+      if (!nav) { const after = document.querySelector('.snav[data-tab="jobs"]'); if (after) { const b = document.createElement('button'); b.className = 'snav'; b.dataset.tab = T.id; b.onclick = () => switchTab(T.id); b.innerHTML = SVG(T.svg) + esc(T.label) + `<span id="${T.id}Badge" style="margin-left:auto;display:none;min-width:18px;height:18px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:700;align-items:center;justify-content:center;padding:0 5px"></span>`; after.after(b); } }
+      if (!panel) { const host = g('tab-workload') && g('tab-workload').parentNode; if (host) { const d = document.createElement('div'); d.className = 'tab-panel'; d.id = 'tab-' + T.id; host.appendChild(d); } }
+    });
+  }
+  const _rsv = window.renderSidebarVisibility;
+  if (typeof _rsv === 'function') window.renderSidebarVisibility = function () { const r = _rsv.apply(this, arguments); try { ensureUi(); } catch (e) { console.warn('[gp5 ui]', e); } return r; };
+  const _st = window.switchTab;
+  if (typeof _st === 'function') window.switchTab = function (tab) { const r = _st.apply(this, arguments); const T = TABS.find(x => x.id === tab); if (T) T.draw(); return r; };
+  const setBadge = (id, n) => { const b = g(id + 'Badge'); if (b) { b.textContent = n; b.style.display = n ? 'inline-flex' : 'none'; } };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  1 · STATUS LOG  (job_log/{jobId}.entries; the job itself only carries ls / ls_at = last logged status and its time)
+  // ═══════════════════════════════════════════════════════════════════════════
+  const seed = new Map();                              // job id → status when the app loaded (for jobs that predate the log)
+  const seedNow = () => (D.jobs || []).forEach(j => { if (!seed.has(j.id)) seed.set(j.id, j.status); });
+  function logStatuses(items) {
+    const FV = firebase.firestore.FieldValue;
+    (items || []).forEach(j => {
+      if (!j || !j.id || !j.status) return;
+      if (j.ls === j.status) return;
+      let entry = null;
+      if (j.ls === undefined && seed.has(j.id) && seed.get(j.id) === j.status && tms(j.created_at) < Date.now() - 120000) { j.ls = j.status; j.ls_at = j.updated_at || j.created_at || nowStr(); return; }   // old job, no change in this save
+      entry = { status: j.status, at: nowStr(), by: me().slice(0, 40) };
+      j.ls = j.status; j.ls_at = entry.at;
+      try { wsCol('job_log').doc(j.id).set({ entries: FV.arrayUnion(entry), job_id: j.id, plate: j.plate || '' }, { merge: true }).catch(e => console.warn('[job log]', e && e.code)); } catch (e) { console.warn('[job log]', e); }
+    });
+  }
+  const _wsSave = window.wsSave;
+  if (typeof _wsSave === 'function') window.wsSave = function (name, items) {
+    try { if (name === 'jobs') logStatuses(items); else if (name === 'invoices') logPayments(items); } catch (e) { console.warn('[gp5 save hook]', e); }
+    return _wsSave.apply(this, arguments);
+  };
+  // payments received: inv.pay_log = [{at, amount, method, by}]; inv.pay_base = paid before tracking began
+  const paidNow = inv => { try { return inv.payment_status === 'Paid' ? _invoiceTotals(inv).roundOff : Number(inv.amount_paid || 0); } catch (_) { return Number(inv.amount_paid || 0); } };
+  const paidSeed = new Map();
+  const seedPaid = () => (D.invoices || []).forEach(i => { if (!paidSeed.has(i.id)) paidSeed.set(i.id, paidNow(i)); });
+  function logPayments(items) {
+    (items || []).forEach(inv => {
+      if (!inv || !inv.id || inv.is_estimate) return;
+      const now = Math.round(paidNow(inv) * 100) / 100;
+      if (inv.pay_base === undefined) inv.pay_base = Math.round((paidSeed.has(inv.id) ? paidSeed.get(inv.id) : 0) * 100) / 100;
+      const logged = Math.round(((inv.pay_log || []).reduce((s, p) => s + Number(p.amount || 0), 0) + inv.pay_base) * 100) / 100;
+      if (now > logged + 0.004) (inv.pay_log = inv.pay_log || []).push({ at: nowStr(), amount: Math.round((now - logged) * 100) / 100, method: String(inv.payment_method || '').slice(0, 30), by: me().slice(0, 40) });
+    });
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  2 · JOB HISTORY — key facts + timeline, for "what happened to my car?"
+  // ═══════════════════════════════════════════════════════════════════════════
+  async function collect(j) {
+    const b = bookingOf(j), inv = invOf(j), ev = [];
+    const add = (t, text, who, kind) => { const ms = typeof t === 'number' ? t : tms(t); if (ms) ev.push({ t: ms, text, who: who || '', kind: kind || 'info' }); };
+    add(b.checked_in_at, 'Car checked in at the workshop', '', 'in');
+    add(j.created_at, 'Job card opened' + (j.type ? ' — ' + j.type : ''), j.created_by || '', 'info');
+    let log = []; try { const d = await wsCol('job_log').doc(j.id).get(); log = d.exists ? (d.data().entries || []) : []; } catch (e) { console.warn('[job log read]', e && e.code); }
+    log.forEach(l => add(l.at, 'Status: ' + l.status, l.by, 'status'));
+    if (!log.length) {                                           // older job: fall back to the public tracking page's history for this plate
+      try { const pn = _plateNorm(j.plate), d = await wsCol('public_status').doc(pn).get(); const from = tms(j.created_at) - 3600000;
+        (d.exists ? (d.data().history || []) : []).forEach(h => { if (tms(h.at) >= from) add(h.at, 'Status: ' + h.status, '', 'status'); }); } catch (_) {}
+    }
+    add(j.estimate_sent_at, 'Estimate sent to the customer', j.estimate_sent_by, 'est');
+    if (inv && inv.client_decision_at) {
+      const ap = (inv.lines || []).concat(inv.charges || []).filter(x => x.approval === 'approved').length, rj = (inv.lines || []).concat(inv.charges || []).filter(x => x.approval === 'rejected').length;
+      add(inv.client_decision_at, `Customer replied to the estimate: ${ap} approved${rj ? ', ' + rj + ' declined' : ''}`, '', 'est');
+    }
+    try { const q = await wsCol('signatures').where('job_id', '==', j.id).get(); q.forEach(d => { const x = d.data(); if (x.kind === 'approval') add(x.at, 'Customer signed to approve the estimate', x.name, 'est'); }); } catch (_) {}
+    add(j.client_informed_at, 'Customer told the car is ready — pickup arranged' + (j.pickup_date ? ' for ' + dmy(j.pickup_date) + ' ' + (j.pickup_time || '') : ''), j.client_informed_by, 'info');
+    add(j.wash_done_at, 'Washed and ready for handover', j.washing_assigned_to, 'info');
+    (D.parts_requests || []).filter(r => r.job_id === j.id).forEach(r => { const its = _prRequestItems(r); add(r.requested_at, `Parts requested: ${its.map(i => i.name + (i.qty > 1 ? ' ×' + i.qty : '')).join(', ')}`, r.requested_by, 'parts'); if (its.length && its.every(i => i.status === 'Received')) add(r.updated_at, 'Parts arrived', r.updated_by, 'parts'); });
+    (j.sublets || []).forEach(s => { add(s.sent_at, `Work sent to a specialist: ${s.desc}`, s.sent_by, 'out'); add(s.back_at, `Specialist work back: ${s.desc}`, '', 'out'); });
+    try { const ph = await loadJobPhotos(j.id); if (ph.length) { const ts = ph.map(p => tms(p.uploaded_at)).filter(Boolean).sort(); add(ts[0], `${ph.length} photo${ph.length === 1 ? '' : 's'} added to the job`, '', 'info'); } } catch (_) {}
+    if (inv) {
+      add(inv.created_at, (inv.is_estimate ? 'Estimate' : 'Invoice') + ' ' + (inv.number || '') + ' created', inv.created_by, 'money');
+      (inv.pay_log || []).forEach(p => add(p.at, `Payment received: ${money(p.amount)}${p.method ? ' (' + p.method + ')' : ''}`, p.by, 'money'));
+    }
+    if (b.handover) add(b.handover.at, `Car handed over — collected by ${b.handover.collector || 'the customer'}`, b.handover.name, 'out');
+    else add(b.delivered_at, 'Car handed over', '', 'out');
+    ev.sort((a, c) => a.t - c.t);
+    // the same status written twice in a row (log + tracking page) shows once
+    return ev.filter((e, i) => !(i && ev[i - 1].text === e.text && Math.abs(ev[i - 1].t - e.t) < 120000));
+  }
+  function facts(j) {
+    const b = bookingOf(j), inv = invOf(j), rows = [];
+    const inT = tms(b.checked_in_at) || tms(j.created_at), outT = tms(b.delivered_at) || tms(j.completed_at);
+    const days = inT ? ((outT || Date.now()) - inT) / 86400000 : null;
+    rows.push(['Vehicle', [j.plate, [b.make || j.make, b.model || j.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ')]);
+    rows.push(['Customer', [b.cust_name || j.cust_name, b.cust_phone].filter(Boolean).join(' · ')]);
+    if (inT) rows.push(['In the workshop', `${when(inT)}${outT ? ' → ' + when(outT) : ' → still here'}${days !== null ? ` (${days < 1 ? Math.max(1, Math.round(days * 24)) + ' hours' : Math.round(days * 10) / 10 + ' days'})` : ''}`]);
+    rows.push(['Status now', j.status || '—']);
+    const mech = (j.mechanics && j.mechanics.length ? j.mechanics : [j.mechanic]).filter(Boolean).join(', ');
+    rows.push(['Mechanic(s)', mech || 'Not assigned']);
+    if (j.estimate_sent_by) rows.push(['Service advisor', j.estimate_sent_by]);
+    if (j.washing_assigned_to) rows.push(['Washed by', j.washing_assigned_to]);
+    if (b.handover) rows.push(['Handed over by', b.handover.name]);
+    const waiting = (D.parts_requests || []).filter(r => r.job_id === j.id).flatMap(r => _prRequestItems(r)).filter(i => i.status === 'Pending' || i.status === 'Ordered');
+    if (waiting.length && !['Delivered', 'Cancelled'].includes(j.status)) rows.push(['Waiting for parts', waiting.map(i => `${i.name}${i.status === 'Ordered' ? ' (ordered)' : ' (not ordered yet)'}`).join(', ')]);
+    if (j.awaiting_new_approval || j.status === 'Estimate Sent') rows.push(['Waiting for', 'the customer’s approval of the estimate']);
+    if (j.pickup_date) rows.push(['Pickup time', `${dmy(j.pickup_date)} ${j.pickup_time || ''}`]);
+    const outs = (j.sublets || []).filter(s => s.status !== 'cancelled');
+    if (outs.length) rows.push(['Outside work', outs.map(s => `${s.desc} — ${s.status === 'back' ? 'back' : s.status === 'ready' ? 'ready at the specialist' : 'with the specialist' + (s.due ? ', due ' + dmy(s.due) : '')}`).join('; ')]);
+    if (inv) { const t = (() => { try { return _invoiceTotals(inv).roundOff; } catch (_) { return 0; } })(), paid = Math.round(paidNow(inv) * 100) / 100; rows.push([inv.is_estimate ? 'Estimate total' : 'Bill', `${money(t)} · paid ${money(paid)} · ${paid >= t - 0.005 ? 'settled' : 'balance ' + money(t - paid)}`]); }
+    return rows;
+  }
+  async function summaryText(j, ev) {
+    const major = ev.filter(e => ['in', 'est', 'out', 'money'].includes(e.kind) || /Ready|Delivered|In Progress|Washing|Parts/.test(e.text));
+    const f = facts(j).filter(r => ['Vehicle', 'In the workshop', 'Status now', 'Waiting for parts', 'Waiting for', 'Pickup time', 'Outside work', 'Bill', 'Estimate total'].includes(r[0]));
+    return `${S().workshop_name || 'Workshop'} — update on ${j.plate || 'your vehicle'}\n\n` + f.map(r => `${r[0]}: ${r[1]}`).join('\n') + (major.length ? '\n\nWhat has happened so far:\n' + major.map(e => `• ${when(e.t)} — ${e.text}`).join('\n') : '');
+  }
+  window.gpJobHistory = async function (id) {
+    const j = jobById(id); if (!j) return showToast('Job not found', 'bad');
+    _openSubModal({ title: 'History · ' + (j.plate || ''), bodyHtml: '<div style="padding:20px;text-align:center;color:var(--faint)">Gathering everything…</div>', footHtml: '<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Close</button>' });
+    let ev = []; try { ev = await collect(j); } catch (e) { console.warn('[history]', e); }
+    window._gpHist = { id, ev };
+    const KIND = { in: 'var(--teal)', status: 'var(--acc2)', est: 'var(--blue,#639fff)', parts: '#ffb84c', out: 'var(--teal)', money: '#20e3b2', info: 'var(--faint)' };
+    const body = `<div style="display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:13px;margin-bottom:14px;padding:12px 14px;background:var(--bg2);border-radius:10px">${facts(j).map(r => `<div style="color:var(--faint)">${esc(r[0])}</div><div style="color:var(--txt)">${esc(r[1])}</div>`).join('')}</div>
+      <div style="font-weight:700;margin-bottom:6px">Timeline</div>
+      ${ev.length ? ev.map(e => `<div style="display:flex;gap:10px;padding:7px 0;border-top:1px solid var(--brd);font-size:13px"><div style="flex:none;width:112px;color:var(--faint);font-size:12px">${esc(when(e.t))}</div><div style="flex:1"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${KIND[e.kind] || KIND.info};margin-right:7px"></span>${esc(e.text)}${e.who ? ` <span style="color:var(--faint)">· ${esc(e.who)}</span>` : ''}</div></div>`).join('') : '<div style="color:var(--faint);font-size:13px;padding:10px 0">Nothing recorded yet.</div>'}
+      <div style="font-size:11.5px;color:var(--faint);margin-top:10px;line-height:1.5">Status changes are recorded with the time and the person from now on. For older jobs the times come from the tracking page history, which can have gaps.</div>`;
+    const sub = g('gpSubModalBody'); if (sub) sub.innerHTML = body;
+    const foot = g('gpSubModalFoot') || (sub && sub.parentNode.querySelector('.gp-modal-foot,.modal-foot'));
+    if (foot) foot.innerHTML = `<button class="fbtn fbtn-cancel" onclick="gpHistCopy()">Copy summary</button><button class="fbtn fbtn-cancel" onclick="gpHistWa()">Send on WhatsApp</button><button class="fbtn fbtn-cancel" onclick="gpHistPrint()">Print</button><div style="flex:1"></div><button class="fbtn fbtn-save" onclick="closeSubModal()">Close</button>`;
+  };
+  window.gpHistCopy = async () => { const j = jobById(window._gpHist.id); navigator.clipboard.writeText(await summaryText(j, window._gpHist.ev)).then(() => showToast('Copied', 'good')).catch(() => showToast('Copy failed', 'bad')); };
+  window.gpHistWa = async () => { const j = jobById(window._gpHist.id), b = bookingOf(j), t = await summaryText(j, window._gpHist.ev); const ph = (typeof _bookingPhone === 'function' && _bookingPhone(j.booking_id)) || b.cust_phone || j.cust_phone || ''; _waOpen(ph, t); };
+  window.gpHistPrint = () => { const w = window.open('', '_blank'); if (!w) return showToast('Allow pop-ups to print', 'bad'); const j = jobById(window._gpHist.id); _openDocInWindow(w, `<!doctype html><meta charset="utf-8"><title>History ${esc(j.plate)}</title><body style="font:13px/1.55 Arial,sans-serif;max-width:720px;margin:20px auto;color:#111"><h2 style="margin:0 0 4px">${esc(S().workshop_name || 'Workshop')} — job history</h2><div style="color:#666;margin-bottom:12px">${esc(j.plate)} · printed ${esc(new Date().toLocaleString())}</div><table style="border-collapse:collapse;width:100%;margin-bottom:14px">${facts(j).map(r => `<tr><td style="color:#666;padding:3px 10px 3px 0;vertical-align:top;width:150px">${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</table><table style="border-collapse:collapse;width:100%">${window._gpHist.ev.map(e => `<tr><td style="border-top:1px solid #ddd;padding:5px 10px 5px 0;width:150px;color:#555;vertical-align:top">${esc(when(e.t))}</td><td style="border-top:1px solid #ddd;padding:5px 0">${esc(e.text)}${e.who ? ' <span style="color:#777">· ' + esc(e.who) + '</span>' : ''}</td></tr>`).join('')}</table><script>setTimeout(()=>print(),300)<\/script>`); };
+
+  // History button on every job row and inside the job card
+  const _rj = window.renderJobs;
+  if (typeof _rj === 'function') window.renderJobs = async function () {
+    const r = await _rj.apply(this, arguments);
+    try { document.querySelectorAll('#tab-jobs .row-act').forEach(c => { if (c.querySelector('[data-hist]')) return; const m = (c.innerHTML.match(/openJobForm\('([^']+)'\)/) || [])[1]; if (!m) return; const b = document.createElement('button'); b.type = 'button'; b.className = 'mini-btn'; b.dataset.hist = '1'; b.title = 'Status history and timeline'; b.textContent = 'History'; b.onclick = () => gpJobHistory(m); c.appendChild(b); }); } catch (e) { console.warn('[hist btn]', e); }
+    return r;
+  };
+  function decorateJobForm(id) {
+    const body = g('gpModalBody'), j = jobById(id); if (!body || !j || g('gp5Job')) return;
+    const box = document.createElement('div'); box.id = 'gp5Job'; box.style.cssText = 'margin:0 0 14px;padding:12px 14px;border:1px solid var(--brd);border-radius:10px;background:var(--bg2)';
+    box.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button type="button" class="mini-btn good" onclick="gpJobHistory('${esc(id)}')">🕘 History &amp; timeline</button><span style="font-size:12px;color:var(--faint)">Everything that happened on this job, with times — for when the customer asks.</span></div><div id="gp5Sub"></div>`;
+    body.prepend(box); drawJobSublets(id);
+  }
+  const _oj = window.openJobForm;
+  if (typeof _oj === 'function') window.openJobForm = function (id) { const r = _oj.apply(this, arguments); setTimeout(() => { try { decorateJobForm(id); } catch (e) { console.warn('[job deco]', e); } }, 450); return r; };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  3 · OUTSIDE WORK (sublet): job.sublets = [{id, vendor, phone, desc, cost, markup, price, taxable, sent_at, sent_by, due, status, back_at, billed, notes}]
+  // ═══════════════════════════════════════════════════════════════════════════
+  const markupDefault = () => { const m = Number(S().sublet_markup); return Number.isFinite(m) && m >= 0 ? m : 20; };
+  const priceOf = (cost, mk) => Math.round(Number(cost || 0) * (1 + Number(mk || 0) / 100) * 100) / 100;
+  const allSublets = () => (D.jobs || []).flatMap(j => (j.sublets || []).map(s => ({ j, s })));
+  const stLabel = { out: ['With the specialist', 'var(--acc2)'], ready: ['Ready to collect', 'var(--teal)'], back: ['Back with us', 'var(--faint)'], cancelled: ['Cancelled', 'var(--red)'] };
+  const overdue = s => (s.status === 'out' || s.status === 'ready') && s.due && s.due < today();
+  const SB = { f: 'open', q: '' };
+  addTab('sublets', 'Outside work', '<path d="M3 7h13v10H3zM16 10h3l2 3v4h-5zM7 20a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM18 20a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"/>', ['manager', 'service_advisor', 'floor_manager'], () => true, () => drawSublets());
+  function drawSublets() {
+    const p = g('tab-sublets'); if (!p) return;
+    const all = allSublets(), q = SB.q.trim().toLowerCase();
+    const flt = { open: x => x.s.status === 'out' || x.s.status === 'ready', late: x => overdue(x.s), back: x => x.s.status === 'back', all: () => true }[SB.f];
+    const list = all.filter(flt).filter(x => !q || [x.j.plate, x.j.cust_name, x.s.vendor, x.s.desc].join(' ').toLowerCase().includes(q)).sort((a, b) => String(a.s.due || '9999').localeCompare(String(b.s.due || '9999')));
+    setBadge('sublets', all.filter(x => overdue(x.s)).length);
+    const chip = (k, t, n) => `<button type="button" class="mini-btn" onclick="sbFilter('${k}')" style="${SB.f === k ? 'border-color:var(--acc);color:var(--acc2)' : ''}">${t} <b>${n}</b></button>`;
+    p.innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px"><div><h2 style="margin:0">Outside work</h2><div style="color:var(--faint);font-size:13px;margin-top:3px">Work sent to specialists (denting, AC, machining…): who has it, what it costs, when it is due, and what you charge the customer.</div></div><button class="add-btn" type="button" onclick="sbNew()">+ Send out work</button></div>
+      <input type="search" value="${esc(SB.q)}" placeholder="Search plate, customer, specialist or job…" oninput="sbSearch(this.value)" style="${inp};margin-bottom:10px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${chip('open', 'Out now', all.filter(x => x.s.status === 'out' || x.s.status === 'ready').length)}${chip('late', 'Overdue', all.filter(x => overdue(x.s)).length)}${chip('back', 'Back', all.filter(x => x.s.status === 'back').length)}${chip('all', 'All', all.length)}</div>
+      ${list.length ? list.map(({ j, s }) => { const st = stLabel[s.status] || stLabel.out; return `<div style="border:1px solid ${overdue(s) ? 'var(--red)' : 'var(--brd)'};border-radius:12px;padding:12px 14px;margin-bottom:8px;display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap">
+        <div style="min-width:240px;flex:1"><div style="font-weight:700"><span class="plate">${esc(j.plate)}</span> ${esc(s.desc)}</div><div style="font-size:12.5px;color:var(--dim);margin-top:3px">${esc(j.cust_name || '')} · with <b>${esc(s.vendor)}</b>${s.phone ? ' · ' + esc(s.phone) : ''}</div>
+          <div style="font-size:12.5px;margin-top:3px"><b style="color:${st[1]}">${st[0]}</b>${s.due ? ` · due ${esc(dmy(s.due))}${overdue(s) ? ' <b style="color:var(--red)">(overdue)</b>' : ''}` : ''} · sent ${esc(when(tms(s.sent_at)))}</div>
+          <div style="font-size:12.5px;color:var(--faint);margin-top:3px">Cost ${money(s.cost)} + ${s.markup}% = <b style="color:var(--txt)">${money(s.price)}</b> to the customer · profit ${money(s.price - s.cost)}${s.billed ? ` · <span style="color:var(--teal)">${s.billed === 'bill' ? 'on the bill' : 'on the estimate'}</span>` : ''}</div></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start">${s.status === 'out' ? `<button class="mini-btn" type="button" onclick="sbStatus('${esc(j.id)}','${esc(s.id)}','ready')">Ready</button>` : ''}${s.status === 'out' || s.status === 'ready' ? `<button class="mini-btn good" type="button" onclick="sbStatus('${esc(j.id)}','${esc(s.id)}','back')">Back with us</button>` : ''}${s.billed !== 'bill' && s.status !== 'cancelled' ? `<button class="mini-btn" type="button" onclick="sbBill('${esc(j.id)}','${esc(s.id)}','est')">Add to estimate</button><button class="mini-btn" type="button" onclick="sbBill('${esc(j.id)}','${esc(s.id)}','bill')">Add to bill</button>` : ''}<button class="mini-btn" type="button" onclick="sbEdit('${esc(j.id)}','${esc(s.id)}')">Edit</button></div></div>`; }).join('') : '<div class="empty-state"><p>Nothing here.</p></div>'}`;
+  }
+  window.sbFilter = f => { SB.f = f; drawSublets(); };
+  window.sbSearch = v => { SB.q = v; clearTimeout(window._sbT); window._sbT = setTimeout(() => { drawSublets(); const i = document.querySelector('#tab-sublets input[type=search]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 200); };
+  async function saveJobs() { await wsSave('jobs', D.jobs); }
+  function sbForm(jobId, s) {
+    const jobs = (D.jobs || []).filter(j => !j.hidden_at && !['Delivered', 'Cancelled'].includes(j.status || '')), isNew = !s, vendors = [...new Set(allSublets().map(x => x.s.vendor).filter(Boolean))];
+    const mk = s ? s.markup : markupDefault();
+    openModal({ title: isNew ? 'Send out work' : 'Edit outside work', saveLabel: isNew ? 'Save' : 'Save changes', body: `
+      <div class="f-grp"><label>Job card</label><select id="sbJob" ${isNew ? '' : 'disabled'}>${jobs.concat(isNew ? [] : [jobById(jobId)]).filter(Boolean).map(j => `<option value="${esc(j.id)}" ${j.id === jobId ? 'selected' : ''}>${esc(j.plate)} · ${esc(j.cust_name || '')} · ${esc(j.status || '')}</option>`).join('')}</select></div>
+      <div class="f-grp"><label>What is being done? <span class="req">*</span> <span style="color:var(--faint);font-weight:500">(this wording goes on the customer's bill)</span></label><input id="sbDesc" maxlength="120" value="${esc(s ? s.desc : '')}" placeholder="e.g. Dent repair and respray — rear door"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="f-grp"><label>Specialist <span class="req">*</span></label><input id="sbVen" list="sbVenL" maxlength="80" value="${esc(s ? s.vendor : '')}"><datalist id="sbVenL">${vendors.map(v => `<option value="${esc(v)}">`).join('')}</datalist></div><div class="f-grp"><label>Their phone</label><input id="sbPh" maxlength="30" value="${esc(s ? s.phone : '')}"></div>
+        <div class="f-grp"><label>Their price to us (${esc(cur().trim())}) <span class="req">*</span></label><input id="sbCost" type="number" min="0" step="any" value="${esc(s ? s.cost : '')}" oninput="sbCalc()"></div><div class="f-grp"><label>Markup %</label><input id="sbMk" type="number" min="0" step="any" value="${esc(mk)}" oninput="sbCalc()"></div>
+        <div class="f-grp"><label>Price to the customer (${esc(cur().trim())})</label><input id="sbPrice" type="number" min="0" step="any" value="${esc(s ? s.price : '')}"><div id="sbProfit" style="font-size:11.5px;color:var(--faint);margin-top:3px"></div></div><div class="f-grp"><label>Back by</label><input id="sbDue" type="date" value="${esc(s ? s.due || '' : '')}"></div></div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:4px 0 8px"><input type="checkbox" id="sbTax" ${s ? (s.taxable ? 'checked' : '') : (_svcTaxable(undefined) ? 'checked' : '')} style="width:16px;height:16px"> Charge tax on this line</label>
+      <div class="f-grp"><label>Notes</label><input id="sbNote" maxlength="200" value="${esc(s ? s.notes || '' : '')}" placeholder="Anything the specialist needs to know"></div>${isNew ? '' : `<div style="margin-top:8px"><button type="button" class="mini-btn danger" onclick="sbCancel('${esc(jobId)}','${esc(s.id)}')">Cancel this outside work</button></div>`}<div class="f-err"></div>`,
+      onSave: async () => {
+        const id = isNew ? val('sbJob') : jobId, j = jobById(id); if (!j) throw new Error('Pick a job card');
+        const desc = val('sbDesc').trim(), vendor = val('sbVen').trim(), cost = Number(val('sbCost')), mk2 = Number(val('sbMk') || 0), price = val('sbPrice') === '' ? priceOf(cost, mk2) : Number(val('sbPrice'));
+        if (!desc) throw new Error('Describe the work'); if (!vendor) throw new Error('Enter who is doing it'); if (val('sbCost') === '' || !(cost >= 0)) throw new Error('Enter their price (0 is fine)'); if (!(price >= 0)) throw new Error('Check the customer price');
+        const rec = { desc, vendor, phone: val('sbPh').trim(), cost, markup: mk2, price, taxable: g('sbTax').checked, due: val('sbDue'), notes: val('sbNote').trim() };
+        if (isNew) (j.sublets = j.sublets || []).push(Object.assign({ id: uid('sub'), status: 'out', sent_at: nowStr(), sent_by: me() }, rec)); else Object.assign(s, rec);
+        j.updated_at = nowStr(); await saveJobs(); audit('sublet-' + (isNew ? 'sent' : 'edited'), `${j.plate}: ${desc} → ${vendor}`, { job_id: id }); closeModal(); showToast(isNew ? 'Recorded — it shows on the job card timeline' : 'Saved', 'good'); redrawSub(id);
+      } });
+    setTimeout(sbCalc, 0);
+  }
+  window.sbCalc = () => { const c = Number(val('sbCost')), mk = Number(val('sbMk') || 0), pr = g('sbPrice'); if (!pr) return; if (!pr.dataset.touched) { pr.oninput = () => { pr.dataset.touched = '1'; sbCalc(); }; } if (!pr.dataset.touched && val('sbCost') !== '') pr.value = priceOf(c, mk); const p = Number(pr.value); g('sbProfit').textContent = val('sbCost') === '' ? '' : `Profit ${money(p - c)} (${c ? Math.round((p - c) / c * 100) : 0}% on cost)`; };
+  window.sbNew = () => sbForm('', null);
+  window.sbForJob = id => sbForm(id, null);
+  window.sbEdit = (jid, sid) => { const j = jobById(jid), s = j && (j.sublets || []).find(x => x.id === sid); if (s) sbForm(jid, s); };
+  window.sbStatus = async (jid, sid, status) => { const j = jobById(jid), s = j && (j.sublets || []).find(x => x.id === sid); if (!s) return; s.status = status; if (status === 'back') s.back_at = nowStr(); j.updated_at = nowStr(); try { await saveJobs(); } catch (e) { return showToast('Could not save: ' + (e.message || e), 'bad'); } audit('sublet-' + status, `${j.plate}: ${s.desc}`, { job_id: jid }); redrawSub(jid); };
+  window.sbCancel = async (jid, sid) => { const j = jobById(jid), s = j && (j.sublets || []).find(x => x.id === sid); if (!s) return; if (!(await customConfirm('Cancel this outside work? If it was added to a bill or estimate, remove that line yourself.', { title: 'Cancel', okLabel: 'Cancel it' }))) return; s.status = 'cancelled'; await saveJobs(); closeModal(); redrawSub(jid); };
+  // put it on the customer's estimate or bill (customer sees the description and the price, never the specialist or your cost)
+  window.sbBill = async (jid, sid, where) => {
+    const j = jobById(jid), s = j && (j.sublets || []).find(x => x.id === sid); if (!s) return;
+    if (!isServiceAdvisorRole()) return showToast('Only the Service Advisor / Owner can change estimates and bills', 'bad');
+    const open = typeof _editingJob !== 'undefined' && _editingJob && _editingJob.id === jid, key = String(s.desc).trim().toLowerCase();
+    if (where === 'est') {
+      if ((j.est_services || []).some(x => String(x.name || '').trim().toLowerCase() === key)) return showToast('That line is already on the estimate', 'bad');
+      (j.est_services = j.est_services || []).push({ name: s.desc, type: '', price: s.price, taxable: !!s.taxable }); if (open) (_editingJob.est_services = _editingJob.est_services || []).push({ name: s.desc, type: '', price: s.price, taxable: !!s.taxable });
+      s.billed = s.billed || 'est';
+    } else {
+      if ((j.service_charges || []).some(x => String(x.name || '').trim().toLowerCase() === key)) return showToast('That line is already on the bill', 'bad');
+      (j.service_charges = j.service_charges || []).push({ name: s.desc, amount: s.price, taxable: !!s.taxable }); if (open) (_editingJob.charges = _editingJob.charges || []).push({ name: s.desc, amount: s.price, taxable: !!s.taxable });
+      s.billed = 'bill';
+    }
+    j.updated_at = nowStr();
+    const writes = [saveJobs()], inv = (D.invoices || []).find(i => i.job_id === j.id);
+    if (where === 'bill' && inv && typeof _resyncInvoiceFromJob === 'function') { _resyncInvoiceFromJob(inv, j); writes.push(wsSave('invoices', D.invoices)); }
+    try { await Promise.all(writes); } catch (e) { return showToast('Could not save: ' + (e.message || e), 'bad'); }
+    audit('sublet-billed', `${j.plate}: ${s.desc} ${money(s.price)} (${where})`, { job_id: jid }); showToast(where === 'est' ? 'Added to the estimate — send the updated estimate for approval' : 'Added to the bill', 'good'); redrawSub(jid);
+  };
+  function redrawSub(jid) { if (typeof currentTab !== 'undefined' && currentTab === 'sublets') drawSublets(); setBadge('sublets', allSublets().filter(x => overdue(x.s)).length); if (g('gp5Sub')) drawJobSublets(jid); }
+  function drawJobSublets(jid) {
+    const j = jobById(jid), el = g('gp5Sub'); if (!el || !j) return;
+    const list = (j.sublets || []).filter(s => s.status !== 'cancelled');
+    el.innerHTML = `<div style="margin-top:10px"><div style="font-weight:700;font-size:13px;margin-bottom:4px">Outside work</div>${list.map(s => { const st = stLabel[s.status] || stLabel.out; return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--brd);font-size:12.5px"><span><b>${esc(s.desc)}</b> · ${esc(s.vendor)} · <b style="color:${st[1]}">${st[0]}</b>${s.due ? ' · due ' + esc(dmy(s.due)) : ''}${overdue(s) ? ' <b style="color:var(--red)">overdue</b>' : ''} · ${money(s.price)}</span><span style="display:flex;gap:5px;flex-wrap:wrap">${s.status === 'out' || s.status === 'ready' ? `<button type="button" class="mini-btn" onclick="sbStatus('${esc(jid)}','${esc(s.id)}','back')">Back</button>` : ''}${s.billed !== 'bill' ? `<button type="button" class="mini-btn" onclick="sbBill('${esc(jid)}','${esc(s.id)}','bill')">Add to bill</button>` : ''}<button type="button" class="mini-btn" onclick="sbEdit('${esc(jid)}','${esc(s.id)}')">Edit</button></span></div>`; }).join('')}<button type="button" class="mini-btn" style="margin-top:6px" onclick="sbForJob('${esc(jid)}')">+ Send out work for this car</button></div>`;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  4 · PART LABELS (barcode stickers for inventory items; same barcode the scanners already look up)
+  // ═══════════════════════════════════════════════════════════════════════════
+  const code128 = (t, h) => window.__gp3.code128(t, h);
+  function newBarcode(it) { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let h = 2166136261; const s = String(it.id || it.name) + (it.supplier || ''); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } let o = ''; for (let i = 0; i < 7; i++) { o += A[h & 31]; h = (h >>> 5) | (Math.imul(h, 7) << 27); h >>>= 0; } return 'PT-' + o; }
+  const LB = { sel: new Map(), q: '' };
+  window.gpLabelsOpen = function () {
+    LB.sel = new Map(); LB.q = '';
+    _openSubModal({ title: 'Print part labels', bodyHtml: '<div id="lbBody"></div>', footHtml: '<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Cancel</button><button class="fbtn fbtn-save" onclick="gpLabelsPrint()">Print labels</button>' });
+    lbDraw();
+  };
+  function lbDraw() {
+    const q = LB.q.trim().toLowerCase(), items = (D.inventory || []).filter(i => !q || [i.name, i.supplier, i.barcode, i.location, i.category].join(' ').toLowerCase().includes(q)).slice(0, 120), el = g('lbBody'); if (!el) return;
+    el.innerHTML = `<input type="search" id="lbQ" placeholder="Search parts…" value="${esc(LB.q)}" oninput="lbSearch(this.value)" style="${inp};margin-bottom:8px"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button type="button" class="mini-btn" onclick="lbAll(true)">Select shown</button><button type="button" class="mini-btn" onclick="lbAll(false)">Clear</button><button type="button" class="mini-btn" onclick="lbLow()">Low stock</button><span style="font-size:12.5px;color:var(--faint);align-self:center">${LB.sel.size} selected</span></div>
+      <div style="max-height:250px;overflow:auto;border:1px solid var(--brd);border-radius:9px;margin-bottom:12px">${items.map(i => { const n = LB.sel.get(i.id); return `<label style="display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--brd);font-size:13px"><input type="checkbox" ${n ? 'checked' : ''} onchange="lbTick('${esc(i.id)}',this.checked)" style="width:16px;height:16px"><span style="flex:1">${esc(i.name)}${i.supplier ? ' <span style="color:var(--faint)">· ' + esc(i.supplier) + '</span>' : ''}${i.barcode ? '' : ' <span style="color:var(--acc2);font-size:11px">(gets a new barcode)</span>'}</span>${n ? `<input type="number" min="1" max="99" value="${n}" onclick="event.stopPropagation()" onchange="lbCopies('${esc(i.id)}',this.value)" style="width:54px;padding:3px 5px;border-radius:6px;border:1px solid var(--brd2);background:var(--bg);color:var(--txt)" title="Copies">` : ''}</label>`; }).join('') || '<div style="padding:12px;color:var(--faint)">No parts.</div>'}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="f-grp"><label>Label size (A4 sheet)</label><select id="lbSize"><option value="s">Small — 65 per sheet (38×21 mm)</option><option value="m" selected>Medium — 24 per sheet (70×37 mm)</option><option value="l">Large — 14 per sheet (105×42 mm)</option></select></div><div class="f-grp"><label>Show on the label</label><label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="lbPrice"> price</label><label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="lbLoc" checked> shelf</label></div></div>`;
+  }
+  window.lbSearch = v => { LB.q = v; clearTimeout(window._lbT); window._lbT = setTimeout(() => { lbDraw(); const i = g('lbQ'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 180); };
+  window.lbTick = (id, on) => { if (on) LB.sel.set(id, LB.sel.get(id) || 1); else LB.sel.delete(id); lbDraw(); };
+  window.lbCopies = (id, n) => LB.sel.set(id, Math.max(1, Math.min(99, Math.round(+n) || 1)));
+  window.lbAll = on => { const q = LB.q.trim().toLowerCase(); (D.inventory || []).filter(i => !q || [i.name, i.supplier, i.barcode, i.location, i.category].join(' ').toLowerCase().includes(q)).slice(0, 120).forEach(i => on ? LB.sel.set(i.id, LB.sel.get(i.id) || 1) : LB.sel.delete(i.id)); lbDraw(); };
+  window.lbLow = () => { (D.inventory || []).filter(i => Number(i.qty || 0) <= Number(i.low_stock_threshold || 0)).forEach(i => LB.sel.set(i.id, LB.sel.get(i.id) || 1)); lbDraw(); };
+  window.gpLabelsPrint = async function () {
+    if (!LB.sel.size) return showToast('Tick at least one part', 'bad');
+    const items = (D.inventory || []).filter(i => LB.sel.has(i.id)); let gave = 0;
+    items.forEach(i => { if (!i.barcode) { i.barcode = newBarcode(i); gave++; } });
+    if (gave) { try { await wsSave('inventory', D.inventory); } catch (e) { return showToast('Could not save the new barcodes: ' + (e.message || e), 'bad'); } }
+    const sz = val('lbSize'), price = g('lbPrice').checked, loc = g('lbLoc').checked;
+    const dim = { s: ['38.1mm', '21.2mm', 5, '4.5pt', '6.5pt', '8mm'], m: ['70mm', '37mm', 3, '9pt', '10pt', '14mm'], l: ['105mm', '42mm', 2, '12pt', '12pt', '17mm'] }[sz];
+    const cells = []; items.forEach(i => { for (let n = 0; n < LB.sel.get(i.id); n++) cells.push(i); });
+    const html = `<!doctype html><meta charset="utf-8"><title>Part labels</title><style>@page{size:A4;margin:${sz === 's' ? '10.7mm 4.7mm' : '10mm 0'}}body{margin:0;font-family:Arial,sans-serif;color:#000}.sheet{display:grid;grid-template-columns:repeat(${dim[2]},${dim[0]});grid-auto-rows:${dim[1]}}.l{box-sizing:border-box;padding:1.6mm 2mm;display:flex;flex-direction:column;justify-content:center;text-align:center;overflow:hidden;break-inside:avoid;outline:1px dashed #e5e5e5;outline-offset:-1px}.n{font-weight:700;font-size:${dim[3]};line-height:1.1;max-height:2.3em;overflow:hidden}.m{font-size:calc(${dim[3]} - .5pt);color:#333;line-height:1.1;margin-top:.3mm}.l svg{width:100%;height:${dim[5]};margin:.8mm 0 .2mm}.c{font-family:monospace;font-size:calc(${dim[3]} - 1pt)}@media print{.no-print{display:none}.l{outline:0}}</style><div class="no-print" style="padding:8px;text-align:center"><button onclick="window.print()">Print</button> <span style="font:12px Arial;color:#666">print at 100% scale</span></div><div class="sheet">${cells.map(i => `<div class="l"><div class="n">${esc(i.name)}</div>${(i.supplier || (loc && i.location) || price) ? `<div class="m">${esc([i.supplier, loc && i.location, price && i.sell_price ? money(i.sell_price) : ''].filter(Boolean).join(' · '))}</div>` : ''}${code128(String(i.barcode).replace(/[^\x20-\x7e]/g, '').slice(0, 40) || newBarcode(i), 40)}<div class="c">${esc(i.barcode)}</div></div>`).join('')}</div><script>setTimeout(()=>print(),400)<\/script>`;
+    const w = window.open('', '_blank'); if (!w) return showToast('Allow pop-ups to print the labels', 'bad'); _openDocInWindow(w, html); closeSubModal(); if (gave) showToast(`${gave} part${gave === 1 ? '' : 's'} got a new barcode`, 'good');
+  };
+  function mountLabelBtn() { const h = document.querySelector('#tab-inventory .page-head > div:last-child'); if (h && !g('gpLblBtn')) { const b = document.createElement('button'); b.id = 'gpLblBtn'; b.type = 'button'; b.className = 'refresh-btn'; b.textContent = 'Print labels'; b.onclick = gpLabelsOpen; h.insertBefore(b, h.firstChild); } }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  5 · SUPPORT ACCESS (owner decides; support_grants/{workshop uid}; every look is written to support_log)
+  // ═══════════════════════════════════════════════════════════════════════════
+  const _rs = window.renderSettings;
+  if (typeof _rs === 'function') window.renderSettings = async function () {
+    const r = await _rs.apply(this, arguments);
+    try { const body = g('settingsBody'); if (body && isOwnerRole() && !g('gp5SupportHost') && fbAuth.currentUser && fbAuth.currentUser.uid === wsUid()) { const grid = body.firstElementChild; if (grid && grid.id !== 'setNav') { const h = document.createElement('div'); h.id = 'gp5SupportHost'; h.dataset.cat = 'data'; grid.appendChild(h); supportDraw(); } } } catch (e) { console.warn('[support card]', e); }
+    return r;
+  };
+  async function supportDraw() {
+    const h = g('gp5SupportHost'); if (!h) return; let grant = null, log = [];
+    try { const d = await fbDb.collection('support_grants').doc(wsUid()).get(); grant = d.exists ? d.data() : null; } catch (_) {}
+    try { const q = await fbDb.collection('support_log').where('ws_uid', '==', wsUid()).get(); log = q.docs.map(d => d.data()).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 15); } catch (_) {}
+    const exp = grant && grant.expires_at && grant.expires_at.toMillis ? grant.expires_at.toMillis() : 0, active = !!(grant && grant.enabled && exp > Date.now());
+    h.innerHTML = `<div class="card" style="padding:18px"><h3 style="margin:0 0 6px">Garage Pro support access</h3><div style="color:var(--faint);font-size:13px;line-height:1.55;margin-bottom:12px;max-width:640px">If you ask us for help, you can let the Garage Pro team <b>look at</b> your jobs, bookings, customers, invoices, parts and stock for a limited time. It is read-only: we cannot change anything, and we never see staff PINs or your settings. Access switches off by itself, and every time we look is listed below.</div>
+      ${active ? `<div style="padding:10px 12px;border:1px solid var(--teal);border-radius:10px;margin-bottom:10px;font-size:13.5px"><b style="color:var(--teal)">Access is ON</b> until ${esc(new Date(exp).toLocaleString())} <button type="button" class="mini-btn danger" style="margin-left:8px" onclick="gpSupportStop()">Stop now</button></div>` : `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="spHrs" style="${inp};width:auto"><option value="24">for 24 hours</option><option value="72">for 3 days</option><option value="168">for 7 days</option></select><button type="button" class="add-btn" onclick="gpSupportAllow()">Allow support to look</button></div>`}
+      <div style="font-weight:700;margin:14px 0 4px;font-size:13px">When we looked</div>${log.length ? log.map(l => `<div style="font-size:12.5px;color:var(--dim);padding:3px 0;border-top:1px solid var(--brd)">${esc(new Date(l.at).toLocaleString())} — ${esc(l.admin_email || 'Garage Pro support')} viewed ${esc(l.what)}</div>`).join('') : '<div style="font-size:12.5px;color:var(--faint)">Never.</div>'}</div>`;
+  }
+  window.gpSupportAllow = async () => {
+    const hrs = Number(val('spHrs')) || 24;
+    if (!(await customConfirm(`Let the Garage Pro support team view your data (read-only) for ${hrs === 24 ? '24 hours' : hrs === 72 ? '3 days' : '7 days'}?`, { title: 'Allow support access', okLabel: 'Allow', danger: false }))) return;
+    try { await fbDb.collection('support_grants').doc(wsUid()).set({ enabled: true, hours: hrs, granted_at: firebase.firestore.Timestamp.now(), granted_by: (me() || '').slice(0, 60), expires_at: firebase.firestore.Timestamp.fromMillis(Date.now() + hrs * 3600000) }); audit('support-access-on', hrs + ' hours', {}); showToast('Support can look for ' + hrs + ' hours', 'good'); supportDraw(); } catch (e) { showToast('Could not save: ' + (e.message || e), 'bad'); }
+  };
+  window.gpSupportStop = async () => { try { await fbDb.collection('support_grants').doc(wsUid()).set({ enabled: false, expires_at: firebase.firestore.Timestamp.now(), granted_at: firebase.firestore.Timestamp.now(), granted_by: '', hours: 0 }); audit('support-access-off', '', {}); showToast('Support access switched off', 'good'); supportDraw(); } catch (e) { showToast('Could not save: ' + (e.message || e), 'bad'); } };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  6 · SERVICE BANNER  (announcements/current, written in the admin panel → What's new → Banner)
+  // ═══════════════════════════════════════════════════════════════════════════
+  async function showBanner() {
+    try {
+      const d = await fbDb.collection('announcements').doc('current').get(); if (!d.exists) return;
+      const a = d.data(), now = Date.now(), from = a.starts_at ? tms(a.starts_at) : 0, to = a.ends_at ? tms(a.ends_at) : 0;
+      if (!a.active || !a.text || (from && now < from) || (to && now > to)) return;
+      const key = 'gp_bn_' + String(a.updated_at || ''); try { if (localStorage.getItem(key)) return; } catch (_) {}
+      const host = document.querySelector('main.content'); if (!host || g('gpBanner')) return;
+      const warn = a.kind === 'warning', bar = document.createElement('div'); bar.id = 'gpBanner'; bar.setAttribute('role', 'status');
+      bar.style.cssText = `display:flex;gap:10px;align-items:flex-start;justify-content:space-between;margin:0 0 14px;padding:10px 14px;border-radius:10px;font-size:13.5px;line-height:1.5;border:1px solid ${warn ? 'rgba(255,184,76,.55)' : 'rgba(99,159,255,.5)'};background:${warn ? 'rgba(255,184,76,.12)' : 'rgba(99,159,255,.1)'};color:var(--txt)`;
+      bar.innerHTML = `<span>${warn ? '⚠️ ' : 'ℹ️ '}${esc(a.text)}</span><button type="button" aria-label="Dismiss" style="background:none;border:0;color:var(--dim);cursor:pointer;font-size:18px;line-height:1">×</button>`;
+      bar.querySelector('button').onclick = () => { bar.remove(); try { localStorage.setItem(key, '1'); } catch (_) {} };
+      host.prepend(bar);
+    } catch (e) { console.warn('[banner]', e && e.code); }
+  }
+
+  const _ea = window.enterApp;
+  if (typeof _ea === 'function') window.enterApp = function () { const r = _ea.apply(this, arguments); setTimeout(() => { try { seedNow(); seedPaid(); mountLabelBtn(); showBanner(); setBadge('sublets', allSublets().filter(x => overdue(x.s)).length); } catch (e) { console.warn('[gp5 start]', e); } }, 3000); return r; };
+  const _ri = window.renderInventory;
+  if (typeof _ri === 'function') window.renderInventory = async function () { const r = await _ri.apply(this, arguments); try { mountLabelBtn(); } catch (_) {} return r; };
+  window.__gp5 = { logStatuses, logPayments, collect, facts, summaryText, priceOf, newBarcode, seedNow, seedPaid, showBanner, SB, LB };
+})();
+
+</script>
 <script src="../gp-busy.js"></script>
 </body>
 </html>
