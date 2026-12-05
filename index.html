@@ -7916,7 +7916,8 @@ detectCountry().then(() => {
     { id: 'freeoffers', title: 'Free offers', svg: '<path d="M20 12v8H4v-8M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z"/>' },
     { id: 'atrisk', title: 'At risk', svg: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01"/>' },
     { id: 'reports', title: 'Problem reports', svg: '<path d="M21 11.5a8.4 8.4 0 0 1-12 7.6L3 21l1.9-5.6A8.4 8.4 0 1 1 21 11.5z"/><path d="M12 8v4M12 16h.01"/>' },
-    { id: 'whatsnew', title: "What's new", svg: '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1L3.2 9.4l6.1-.8z"/>' }
+    { id: 'whatsnew', title: "What's new", svg: '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1L3.2 9.4l6.1-.8z"/>' },
+    { id: 'support', title: 'Support view', svg: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>' }
   ];
   function mount() {
     const anchor = document.getElementById('tab-refunds'), nav = document.querySelector('.anav[data-tab="refunds"]');
@@ -7934,7 +7935,7 @@ detectCountry().then(() => {
   window.switchAdminTab = function (tab) {
     mount(); const r = _sat.apply(this, arguments);
     if (tab === 'account') window.renderAdminAccount();
-    if (tab === 'freeoffers') foDraw(); else if (tab === 'atrisk') arDraw(true); else if (tab === 'reports') rpDraw(true); else if (tab === 'whatsnew') wnDraw(true);
+    if (tab === 'freeoffers') foDraw(); else if (tab === 'atrisk') arDraw(true); else if (tab === 'reports') rpDraw(true); else if (tab === 'whatsnew') wnDraw(true); else if (tab === 'support') spDraw(true);
     return r;
   };
 
@@ -8056,7 +8057,13 @@ detectCountry().then(() => {
   async function wnDraw(reload) {
     mount(); const p = document.getElementById('tab-whatsnew'); if (!p) return;
     if (reload) { try { const q = await fbDb.collection('changelog').orderBy('date', 'desc').limit(60).get(); WN.items = q.docs.map(d => Object.assign({ id: d.id }, d.data())); WN.err = ''; } catch (e) { WN.err = 'Could not load: ' + (e.message || e); } }
+    if (reload) { try { const d = await fbDb.collection('announcements').doc('current').get(); WN.bn = d.exists ? d.data() : {}; } catch (_) { WN.bn = WN.bn || {}; } }
+    const bn = WN.bn || {}, loc = v => { if (!v) return ''; const d = new Date(v); return Number.isNaN(+d) ? '' : new Date(+d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
     p.innerHTML = `<div class="atab-title">What's new</div><div class="atab-sub">Notes workshops see under “What's new” in the app. Entries you add here show above the built-in recent-updates list.</div>${WN.err ? `<div class="empty-state"><p>${esc(WN.err)}</p></div>` : ''}
+      <div class="settings-section" style="max-width:680px"><h4>Banner inside the app</h4><p style="color:var(--dim);font-size:13px;margin-bottom:10px">One notice shown at the top of every workshop's screen, e.g. “Maintenance tonight 11pm–12am”. Workshops can dismiss it. Leave the dates empty to show it until you switch it off.</p>
+        <textarea id="bnText" rows="2" maxlength="240" placeholder="Message" style="${inp};width:100%">${esc(bn.text || '')}</textarea>
+        <div style="display:grid;grid-template-columns:150px 1fr 1fr;gap:10px;margin-top:10px"><select id="bnKind" style="${inp}"><option value="info" ${bn.kind !== 'warning' ? 'selected' : ''}>Notice</option><option value="warning" ${bn.kind === 'warning' ? 'selected' : ''}>Warning</option></select><label style="font-size:12px;color:var(--faint)">Show from<input id="bnFrom" type="datetime-local" value="${esc(loc(bn.starts_at))}" style="${inp};width:100%"></label><label style="font-size:12px;color:var(--faint)">Until<input id="bnTo" type="datetime-local" value="${esc(loc(bn.ends_at))}" style="${inp};width:100%"></label></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px"><button class="form-btn form-btn-save" type="button" onclick="bnSave(true)">Publish banner</button><button class="refresh-btn" type="button" onclick="bnSave(false)">Switch off</button><span style="font-size:12.5px;color:var(--faint)">${bn.active ? '<b style="color:var(--teal)">Currently ON</b>' : 'Currently off'}</span></div></div>
       <div class="settings-section" style="max-width:680px"><h4>Add an update</h4>
         <div style="display:grid;grid-template-columns:1fr 150px 150px;gap:10px"><input id="wnTitle" maxlength="90" placeholder="Title, e.g. Service plans" style="${inp}"><select id="wnTag" style="${inp}"><option>New</option><option>Improved</option><option>Fixed</option></select><input id="wnDate" type="date" value="${iso(Date.now())}" style="${inp}"></div>
         <textarea id="wnBody" rows="3" maxlength="600" placeholder="One or two plain sentences on what it does and where to find it" style="${inp};width:100%;margin-top:10px"></textarea>
@@ -8069,6 +8076,45 @@ detectCountry().then(() => {
     try { await fbDb.collection('changelog').add({ title, body, date, tag: document.getElementById('wnTag').value, created_at: new Date().toISOString() }); showToast('Published — workshops see it in the app', 'good'); wnDraw(true); } catch (e) { showToast('Could not publish: ' + (e.message || e), 'bad'); }
   };
   window.wnDel = async id => { if (!(await customConfirm({ title: 'Delete this update?', body: 'Workshops will no longer see it.', okText: 'Delete', danger: true }))) return; try { await fbDb.collection('changelog').doc(id).delete(); wnDraw(true); } catch (e) { showToast('Could not delete: ' + (e.message || e), 'bad'); } };
+
+  window.bnSave = async on => {
+    const text = document.getElementById('bnText').value.trim(), f = document.getElementById('bnFrom').value, t = document.getElementById('bnTo').value;
+    if (on && !text) return showToast('Type the message first', 'bad');
+    try { await fbDb.collection('announcements').doc('current').set({ text, kind: document.getElementById('bnKind').value, active: !!on, starts_at: f ? new Date(f).toISOString() : '', ends_at: t ? new Date(t).toISOString() : '', updated_at: new Date().toISOString() }); showToast(on ? 'Banner published' : 'Banner switched off', 'good'); wnDraw(true); } catch (e) { showToast('Could not save: ' + (e.message || e), 'bad'); }
+  };
+
+  // ═════════ SUPPORT VIEW (read-only, only for workshops that switched access on; every look is logged) ═════════
+  const SP = { grants: [], ws: null, col: '', rows: null, log: [], err: '' };
+  const SP_COLS = [['jobs', 'Job cards'], ['bookings', 'Bookings'], ['customers', 'Customers'], ['invoices', 'Invoices'], ['inventory', 'Stock'], ['parts_requests', 'Parts requests'], ['queue', 'Queue'], ['bays', 'Bays']];
+  async function spDraw(reload) {
+    mount(); const p = document.getElementById('tab-support'); if (!p) return;
+    if (reload) {
+      try { const q = await fbDb.collection('support_grants').get(); SP.grants = q.docs.map(d => Object.assign({ uid: d.id }, d.data())).filter(g => g.enabled && g.expires_at && g.expires_at.toMillis && g.expires_at.toMillis() > Date.now()); SP.err = ''; } catch (e) { SP.err = 'Could not load: ' + (e.message || e); }
+      try { const q = await fbDb.collection('support_log').orderBy('at', 'desc').limit(30).get(); SP.log = q.docs.map(d => d.data()); } catch (_) {}
+    }
+    const nameOf = u => { const c = (manualCustomers || []).find(x => x.uid === u); return c ? (c.garageName || c.name || c.email) : u; };
+    const rows = SP.rows;
+    p.innerHTML = `<div class="atab-title">Support view</div><div class="atab-sub">Read-only access to a workshop's data, only while the owner has switched it on (Settings → Data &amp; account in their app). It expires by itself, and every collection you open is written to a log the owner can see.</div>
+      ${SP.err ? `<div class="empty-state"><p>${esc(SP.err)}</p></div>` : ''}
+      ${SP.grants.length ? `<table class="ptable"><thead><tr><th>Workshop</th><th>Access until</th><th></th></tr></thead><tbody>${SP.grants.map(g => `<tr><td>${esc(nameOf(g.uid))}</td><td>${esc(new Date(g.expires_at.toMillis()).toLocaleString())}</td><td><button class="refresh-btn" type="button" onclick="spOpen('${esc(g.uid)}')">View</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty-state"><p>No workshop has switched support access on.</p></div>'}
+      ${SP.ws ? `<div style="margin:18px 0 8px;font-weight:700">${esc(nameOf(SP.ws))} <span style="font-weight:500;color:var(--faint);font-size:12.5px">— read-only</span></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${SP_COLS.map(c => chipBtn(SP.col === c[0], `spCol('${c[0]}')`, c[1])).join('')}</div>
+      ${rows === null ? '' : rows.length ? `<input id="spQ" type="search" placeholder="Filter…" oninput="spFilter(this.value)" style="${inp};width:100%;margin-bottom:8px"><div id="spRows" style="max-height:60vh;overflow:auto">${rows.map(r => `<details data-s="${esc(JSON.stringify(r).toLowerCase())}" style="border:1px solid var(--brd);border-radius:9px;padding:7px 12px;margin-bottom:6px"><summary style="cursor:pointer;font-size:13px">${esc(spTitle(r))}</summary><pre style="white-space:pre-wrap;font-size:11.5px;color:var(--dim);margin:8px 0 0">${esc(JSON.stringify(r, null, 2))}</pre></details>`).join('')}</div>` : '<div class="empty-state"><p>Nothing in this section.</p></div>'}` : ''}
+      <div style="margin:22px 0 6px;font-weight:700">Recent looks</div>${SP.log.length ? SP.log.map(l => `<div style="font-size:12.5px;color:var(--dim);padding:3px 0;border-top:1px solid var(--brd)">${esc(new Date(l.at).toLocaleString())} — ${esc(l.admin_email || '')} → ${esc(nameOf(l.ws_uid))}: ${esc(l.what)}</div>`).join('') : '<div style="font-size:12.5px;color:var(--faint)">None yet.</div>'}`;
+  }
+  const spTitle = r => [r.plate, r.cust_name || r.name, r.number, r.status, r.type, r.desc].filter(Boolean).join(' · ').slice(0, 120) || String(r.id || '(record)');
+  window.spOpen = uid => { SP.ws = uid; SP.col = ''; SP.rows = null; spDraw(false); };
+  window.spFilter = v => { v = String(v || '').toLowerCase(); document.querySelectorAll('#spRows details').forEach(d => { d.style.display = d.dataset.s.includes(v) ? '' : 'none'; }); };
+  window.spCol = async col => {
+    SP.col = col; SP.rows = null;
+    try {
+      const label = (SP_COLS.find(c => c[0] === col) || [])[1] || col;
+      await fbDb.collection('support_log').add({ ws_uid: SP.ws, admin_uid: fbAuth.currentUser.uid, admin_email: fbAuth.currentUser.email || '', what: label, at: new Date().toISOString() });   // logged BEFORE the read
+      const d = await fbDb.collection('users').doc(SP.ws).collection(col).doc('data').get();
+      SP.rows = d.exists ? (d.data().items || []) : [];
+      SP.log.unshift({ ws_uid: SP.ws, admin_email: fbAuth.currentUser.email || '', what: label, at: new Date().toISOString() });
+    } catch (e) { SP.rows = []; showToast('Could not open: ' + (e.message || e) + ' — access may have expired', 'bad'); }
+    spDraw(false);
+  };
 
   // ═════════ DAILY EMAIL (settings; the sending is done by email-relay/api/daily-report.js) ═════════
   const _raa = window.renderAdminAccount;
