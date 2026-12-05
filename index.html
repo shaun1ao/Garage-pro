@@ -5241,6 +5241,8 @@ function subscribeAllUsersFromFirebase() {
         heardFrom:  d.heardFrom || '',
         heardFromOther: d.heardFromOther || '',
         _sub: d.subscription || null,
+        job_count: typeof d.job_count === 'number' ? d.job_count : undefined,
+        offer_asked_at: d.offer_asked_at || '', risk_snooze_until: d.risk_snooze_until || '',
         _createdAt: d.createdAt || null,
         // lastActiveAt is stamped by the workshop web/mobile app while in use
         _lastLogin: d.lastActiveAt || d.lastLoginAt || null
@@ -6639,8 +6641,8 @@ async function handleAuthStateChanged(fbUser) {
     const fresh = !(currentUser && currentUser.isAdmin && currentUser.uid === fbUser.uid);
     currentUser = { uid: fbUser.uid, email: fbUser.email, name: fbUser.displayName || fbUser.email || 'Admin', isAdmin: true };
     sessionStorage.setItem('gp_user', JSON.stringify(currentUser));
-    if (usersListenerError) subscribeAllUsersFromFirebase();
-    subscribeAuditFromFirebase();
+    // these listeners were started before sign-in (when the rules refused them): start them again as the admin
+    subscribeAllUsersFromFirebase(); subscribeLicensesFromFirebase(); subscribeDiscountsFromFirebase(); subscribeAuditFromFirebase();
     renderNav();
     if (fresh) { auditLog('admin_signin', fbUser.email || fbUser.uid, 'admin_uids'); openAdminPanel(); }
     return;
@@ -7887,6 +7889,229 @@ detectCountry().then(() => {
 (function () {
   const m = (location.hash || '').match(/^#track(?:\/([^\/?#]+))?/i);
   if (m) location.replace('track.html' + (m[1] ? '?ws=' + encodeURIComponent(m[1]) : ''));
+})();
+</script>
+
+<script>
+// ═════════════════════════════════════════════════════════════════════════════
+//  ADMIN: FREE OFFERS · AT-RISK WORKSHOPS · PROBLEM REPORTS · WHAT'S NEW · DAILY EMAIL SETTINGS
+//  Reads workshops from the same live list as the Customers tab (manualCustomers) plus usage_workshops.
+//  Only works signed in as a real admin (see handleAuthStateChanged / firestore.rules).
+// ═════════════════════════════════════════════════════════════════════════════
+(function () {
+  const esc = s => escapeHtml(String(s == null ? '' : s));
+  const DAY = 86400000, SOON = 14;
+  const ms = v => { try { return rfMs(v); } catch (_) { return 0; } };
+  const iso = t => new Date(t).toISOString().slice(0, 10);
+  const dmy = t => { try { return new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); } catch (_) { return ''; } };
+  const staffAcct = c => /@staff\.garagepro\.me$/i.test(c.email || '');
+  const digits = p => String(p || '').replace(/[^\d]/g, '');
+  const first = c => String(c.name || c.garageName || 'there').split(' ')[0];
+  const label = c => esc(c.garageName || c.name || c.email);
+  const inp = 'background:var(--bg2);border:1px solid var(--brd2);border-radius:9px;padding:10px 12px;color:var(--txt);font-family:var(--fb);font-size:14px';
+  const chipBtn = (on, fn, text) => `<button type="button" class="refresh-btn" style="${on ? 'border-color:var(--acc);color:var(--acc2)' : ''}" onclick="${fn}">${text}</button>`;
+
+  // ───────── tabs ─────────
+  const TABS = [
+    { id: 'freeoffers', title: 'Free offers', svg: '<path d="M20 12v8H4v-8M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z"/>' },
+    { id: 'atrisk', title: 'At risk', svg: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01"/>' },
+    { id: 'reports', title: 'Problem reports', svg: '<path d="M21 11.5a8.4 8.4 0 0 1-12 7.6L3 21l1.9-5.6A8.4 8.4 0 1 1 21 11.5z"/><path d="M12 8v4M12 16h.01"/>' },
+    { id: 'whatsnew', title: "What's new", svg: '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1L3.2 9.4l6.1-.8z"/>' }
+  ];
+  function mount() {
+    const anchor = document.getElementById('tab-refunds'), nav = document.querySelector('.anav[data-tab="refunds"]');
+    if (!anchor || !nav || document.getElementById('tab-freeoffers')) return;
+    let after = nav;
+    TABS.forEach(T => {
+      const b = document.createElement('button'); b.className = 'anav'; b.dataset.tab = T.id; b.setAttribute('onclick', `switchAdminTab('${T.id}')`);
+      b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${T.svg}</svg>${T.title}<span id="${T.id}Badge" style="margin-left:auto;display:none;min-width:18px;height:18px;border-radius:9px;background:var(--red,#ff6b6b);color:#fff;font-size:11px;font-weight:700;align-items:center;justify-content:center;padding:0 5px"></span>`;
+      after.after(b); after = b;
+      const d = document.createElement('div'); d.className = 'admin-tab'; d.id = 'tab-' + T.id; anchor.parentNode.appendChild(d);
+    });
+  }
+  const setBadge = (id, n) => { const b = document.getElementById(id + 'Badge'); if (b) { b.textContent = n; b.style.display = n ? 'inline-flex' : 'none'; } };
+  const _sat = window.switchAdminTab;
+  window.switchAdminTab = function (tab) {
+    mount(); const r = _sat.apply(this, arguments);
+    if (tab === 'account') window.renderAdminAccount();
+    if (tab === 'freeoffers') foDraw(); else if (tab === 'atrisk') arDraw(true); else if (tab === 'reports') rpDraw(true); else if (tab === 'whatsnew') wnDraw(true);
+    return r;
+  };
+
+  // ═════════ FREE OFFERS ═════════
+  const FO = { f: 'open' };
+  const isFree = s => !!s && (s.lastPaymentMethod === 'admin-issued-free' || s.isTrial === true || (s.issuedByAdmin && s.paidStatus === 'unpaid')) && !(s.plan === 'solo' && !s.issuedByAdmin);
+  function offers() {
+    const now = Date.now();
+    return (manualCustomers || []).filter(c => !staffAcct(c) && isFree(c._sub) && !c._sub.indefinite && ms(c._sub.expiry)).map(c => {
+      const end = ms(c._sub.expiry), left = Math.ceil((end - now) / DAY), start = ms(c._sub.activatedAt);
+      return { c, end, left, start, kind: c._sub.isTrial ? 'Free trial' : 'Free licence', state: left < 0 ? 'ended' : left <= SOON ? 'soon' : 'active' };
+    }).sort((a, b) => a.end - b.end);
+  }
+  function foDraw() {
+    mount(); const p = document.getElementById('tab-freeoffers'); if (!p) return;
+    const all = offers(), n = f => all.filter(f).length, now = Date.now();
+    const show = { open: o => o.state !== 'ended' || now - o.end < 30 * DAY, soon: o => o.state === 'soon', active: o => o.state === 'active', ended: o => o.state === 'ended', all: () => true }[FO.f];
+    const list = all.filter(show);
+    setBadge('freeoffers', n(o => o.state === 'soon'));
+    p.innerHTML = `<div class="atab-title">Free offers</div><div class="atab-sub">Every workshop on a free licence or trial, with its end date. Ending within ${SOON} days is flagged here and in your daily email. Nothing is charged automatically — “Ask to subscribe” sends them the link to pay.</div>
+      <div class="atab-stat-row"><div class="atab-stat"><div class="n">${n(o => o.state !== 'ended')}</div><div class="l">Free periods running</div></div><div class="atab-stat"><div class="n">${n(o => o.state === 'soon')}</div><div class="l">Ending within ${SOON} days</div></div><div class="atab-stat"><div class="n">${n(o => o.state === 'ended' && now - o.end < 30 * DAY)}</div><div class="l">Ended in the last 30 days</div></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${chipBtn(FO.f === 'open', "foSet('open')", 'Running &amp; recent')}${chipBtn(FO.f === 'soon', "foSet('soon')", 'Ending soon')}${chipBtn(FO.f === 'active', "foSet('active')", 'Running')}${chipBtn(FO.f === 'ended', "foSet('ended')", 'Ended')}${chipBtn(FO.f === 'all', "foSet('all')", 'All')}</div>
+      ${list.length ? `<table class="ptable"><thead><tr><th>Workshop</th><th>Offer</th><th>Started</th><th>Ends</th><th></th><th></th></tr></thead><tbody>${list.map(o => { const c = o.c, col = o.state === 'ended' ? 'var(--red,#ff6b6b)' : o.state === 'soon' ? 'var(--acc2)' : 'var(--teal)';
+        return `<tr><td><b>${label(c)}</b><div style="font-size:12px;color:var(--faint)">${esc(c.name)} · ${esc(c.email)}${c.phone ? ' · ' + esc(c.phone) : ''}</div></td><td>${esc(c._sub.planName || c._sub.plan || '')}<div style="font-size:12px;color:var(--faint)">${o.kind}</div></td><td>${o.start ? esc(dmy(o.start)) : '—'}</td><td><b style="color:${col}">${esc(dmy(o.end))}</b><div style="font-size:12px;color:${col}">${o.left < 0 ? 'ended ' + (-o.left) + ' day' + (o.left === -1 ? '' : 's') + ' ago' : o.left === 0 ? 'ends today' : o.left + ' day' + (o.left === 1 ? '' : 's') + ' left'}</div></td>
+        <td>${c.offer_asked_at ? `<span style="font-size:12px;color:var(--faint)">asked ${esc(String(c.offer_asked_at).slice(0, 10))}</span>` : ''}</td><td><button class="refresh-btn" type="button" onclick="foAsk('${esc(c.uid)}')">Ask to subscribe</button></td></tr>`; }).join('')}</tbody></table>` : '<div class="empty-state"><p>No free periods here. Free licences you issue under Licenses (with “Customer has paid” unticked) and free trials appear automatically.</p></div>'}`;
+  }
+  window.foSet = f => { FO.f = f; foDraw(); };
+  window.foAsk = uid => {
+    const o = offers().find(x => x.c.uid === uid); if (!o) return; const c = o.c, plan = (S.plans || []).find(p => p.id === c._sub.plan) || {};
+    const m = plan.monthly ? '₹' + Number(plan.monthly).toLocaleString('en-IN') + '/month' : '', y = plan.yearly ? '₹' + Number(plan.yearly).toLocaleString('en-IN') + '/year (two months free)' : '';
+    const link = 'https://garagepro.me/?renew=1';
+    const when = o.left < 0 ? 'ended on ' + dmy(o.end) : o.left === 0 ? 'ends today' : 'ends on ' + dmy(o.end);
+    const text = `Hi ${first(c)}, your free period of Garage Pro (${c._sub.planName || 'your plan'}) ${when}. To carry on without a break, subscribe here: ${link}${m ? `\n${c._sub.planName || 'Plan'}: ${[m, y].filter(Boolean).join(' or ')}.` : ''}\nNothing is charged automatically. If you'd rather not continue, that's fine; just tell me. And if anything is not working for you, I'd like to fix it.`;
+    window._foText = text; window._foUid = uid; const d = digits(c.phone);
+    const body = `<div style="font-size:13px;color:var(--dim);margin-bottom:10px"><b style="color:var(--txt)">${label(c)}</b> — ${esc(c._sub.planName || '')}, ${o.left < 0 ? 'ended' : 'ends'} ${esc(dmy(o.end))}.</div>
+      <textarea id="foMsg" rows="7" style="width:100%;${inp}">${esc(text)}</textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${d ? `<button type="button" class="form-btn form-btn-save" onclick="foSend('wa')">WhatsApp</button>` : ''}${c.email ? `<button type="button" class="refresh-btn" onclick="foSend('mail')">Email</button>` : ''}<button type="button" class="refresh-btn" onclick="foSend('copy')">Copy message</button></div>
+      <div style="font-size:12px;color:var(--faint);margin-top:10px;line-height:1.5">They pay through Lemon Squeezy; their plan switches to paid by itself once the payment goes through. The link needs them to sign in. ${d ? 'The WhatsApp number must include the country code.' : 'No phone number on file.'}</div>`;
+    const ov = document.createElement('div'); ov.id = 'foModal'; ov.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.62);display:flex;align-items:center;justify-content:center;padding:18px';
+    ov.innerHTML = `<div style="background:var(--surf);border:1px solid var(--brd2);border-radius:14px;padding:20px;max-width:560px;width:100%;max-height:92vh;overflow:auto"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h3 style="margin:0;font-size:16px">Ask to subscribe</h3><button class="refresh-btn" type="button" onclick="document.getElementById('foModal').remove()">Close</button></div>${body}</div>`;
+    document.body.appendChild(ov);
+  };
+  window.foSend = async how => {
+    const uid = window._foUid, c = (manualCustomers || []).find(x => x.uid === uid), t = (document.getElementById('foMsg') || {}).value || window._foText; if (!c) return;
+    try { await fbDb.collection('users').doc(uid).set({ offer_asked_at: new Date().toISOString() }, { merge: true }); c.offer_asked_at = new Date().toISOString(); } catch (e) { console.warn('[offer note]', e); }
+    if (how === 'wa') window.open('https://wa.me/' + digits(c.phone) + '?text=' + encodeURIComponent(t), '_blank', 'noopener');
+    else if (how === 'mail') location.href = 'mailto:' + encodeURIComponent(c.email) + '?subject=' + encodeURIComponent('Your Garage Pro free period') + '&body=' + encodeURIComponent(t);
+    else navigator.clipboard.writeText(t).then(() => showToast('Copied', 'good')).catch(() => showToast('Copy failed — select the text', 'bad'));
+    foDraw();
+  };
+
+  // ═════════ AT-RISK WORKSHOPS ═════════
+  const AR = { usage: {}, loaded: 0, err: '', f: 'all' };
+  async function arLoad(force) {
+    if (!force && Date.now() - AR.loaded < 60000) return;
+    try { const q = await fbDb.collection('usage_workshops').get(); AR.usage = {}; q.forEach(d => AR.usage[d.id] = d.data() || {}); AR.err = ''; } catch (e) { AR.err = 'Could not load usage: ' + (e.message || e); }
+    AR.loaded = Date.now();
+  }
+  // same rules as the daily email (email-relay/api/daily-report.js) — keep them in step
+  function riskOf(c, u, now) {
+    const flags = [], created = ms(c._createdAt), age = created ? (now - created) / DAY : null;
+    const days = (u && u.daysActive) || [], key = n => iso(now - n * DAY);
+    const last7 = days.filter(d => d >= key(6)).length, prev7 = days.filter(d => d >= key(13) && d < key(6)).length;
+    const seen = (u && u.lastSeenMs) || 0, idle = seen ? (now - seen) / DAY : null;
+    if (age !== null && age >= 2 && !u) flags.push(['never', `Signed up ${Math.floor(age)} days ago and has not opened the web app`]);
+    else if (age !== null && age >= 3 && c.job_count === 0) flags.push(['nojob', `Signed up ${Math.floor(age)} days ago, no job card created yet`]);
+    if (idle !== null && idle >= 7 && days.length >= 3) flags.push(['idle', `Not used for ${Math.floor(idle)} days (was active on ${days.length} days)`]);
+    else if (prev7 >= 3 && last7 * 2 <= prev7) flags.push(['drop', `Used on ${last7} day${last7 === 1 ? '' : 's'} this week vs ${prev7} last week`]);
+    return { flags, last7, prev7, idle, age, seen };
+  }
+  window.arRisks = () => (manualCustomers || []).filter(c => !staffAcct(c) && !(ms(c.risk_snooze_until) > Date.now())).map(c => Object.assign({ c }, riskOf(c, AR.usage[c.uid], Date.now()))).filter(r => r.flags.length);
+  async function arDraw(reload) {
+    mount(); const p = document.getElementById('tab-atrisk'); if (!p) return;
+    if (reload) { p.innerHTML = '<div class="empty-state"><p>Loading…</p></div>'; await arLoad(true); }
+    const all = arRisks().sort((a, b) => b.flags.length - a.flags.length || (b.age || 0) - (a.age || 0)), kinds = { never: 'Never opened', nojob: 'No job yet', idle: 'Went quiet', drop: 'Usage dropped' };
+    const list = AR.f === 'all' ? all : all.filter(r => r.flags.some(f => f[0] === AR.f));
+    setBadge('atrisk', all.length);
+    p.innerHTML = `<div class="atab-title">At-risk workshops</div><div class="atab-sub">Signed up but not getting going, or using it much less than before. These are the ones worth a friendly call. Counts only the web app (not the mobile app) and browsers that allow usage statistics. “No job yet” needs the workshop to have opened the latest app version once.</div>
+      ${AR.err ? `<div class="empty-state"><p>${esc(AR.err)}</p></div>` : ''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${chipBtn(AR.f === 'all', "arSet('all')", `All <b>${all.length}</b>`)}${Object.keys(kinds).map(k => chipBtn(AR.f === k, `arSet('${k}')`, `${kinds[k]} <b>${all.filter(r => r.flags.some(f => f[0] === k)).length}</b>`)).join('')}</div>
+      ${list.length ? `<table class="ptable"><thead><tr><th>Workshop</th><th>Why</th><th>Plan</th><th>Last seen</th><th></th></tr></thead><tbody>${list.map(r => { const c = r.c, d = digits(c.phone);
+        return `<tr><td><b>${label(c)}</b><div style="font-size:12px;color:var(--faint)">${esc(c.name)} · ${esc(c.email)}${c.phone ? ' · ' + esc(c.phone) : ''}</div></td><td>${r.flags.map(f => `<div style="font-size:13px;margin-bottom:3px">${esc(f[1])}</div>`).join('')}</td><td>${esc((c._sub && (c._sub.planName || c._sub.plan)) || '—')}</td><td>${r.seen ? esc(dmy(r.seen)) : '—'}</td>
+        <td style="white-space:nowrap">${d ? `<a class="refresh-btn" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${d}?text=${encodeURIComponent('Hi ' + first(c) + ', this is from Garage Pro. How are you finding the app? Anything I can help you set up?')}">WhatsApp</a> ` : ''}<button class="refresh-btn" type="button" onclick="arSnooze('${esc(c.uid)}')" title="Hide for 14 days">Snooze</button></td></tr>`; }).join('')}</tbody></table>` : '<div class="empty-state"><p>Nobody is flagged right now.</p></div>'}`;
+  }
+  window.arSet = f => { AR.f = f; arDraw(false); };
+  window.arSnooze = async uid => {
+    const t = new Date(Date.now() + 14 * DAY).toISOString(), c = (manualCustomers || []).find(x => x.uid === uid); if (!c) return;
+    try { await fbDb.collection('users').doc(uid).set({ risk_snooze_until: t }, { merge: true }); c.risk_snooze_until = t; showToast('Hidden for 14 days', 'good'); arDraw(false); } catch (e) { showToast('Could not save: ' + (e.message || e), 'bad'); }
+  };
+
+  // ═════════ PROBLEM REPORTS ═════════
+  const RP = { items: [], f: 'new', err: '' };
+  async function rpLoad() {
+    try { const q = await fbDb.collection('problem_reports').orderBy('created_at', 'desc').limit(200).get(); RP.items = q.docs.map(d => Object.assign({ id: d.id }, d.data())); RP.err = ''; } catch (e) { RP.err = 'Could not load reports: ' + (e.message || e); }
+  }
+  async function rpDraw(reload) {
+    mount(); const p = document.getElementById('tab-reports'); if (!p) return;
+    if (reload) { p.innerHTML = '<div class="empty-state"><p>Loading…</p></div>'; await rpLoad(); }
+    const st = r => r.status || 'new', n = s => RP.items.filter(r => st(r) === s).length;
+    const list = RP.items.filter(r => RP.f === 'all' || st(r) === RP.f);
+    setBadge('reports', n('new'));
+    const col = { new: 'var(--red,#ff6b6b)', seen: 'var(--acc2)', resolved: 'var(--teal)' };
+    p.innerHTML = `<div class="atab-title">Problem reports</div><div class="atab-sub">Sent by workshops from inside the app (sidebar → Report a problem), with the page, device and recent errors attached.</div>${RP.err ? `<div class="empty-state"><p>${esc(RP.err)}</p></div>` : ''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${chipBtn(RP.f === 'new', "rpSet('new')", `New <b>${n('new')}</b>`)}${chipBtn(RP.f === 'seen', "rpSet('seen')", `Seen <b>${n('seen')}</b>`)}${chipBtn(RP.f === 'resolved', "rpSet('resolved')", `Resolved <b>${n('resolved')}</b>`)}${chipBtn(RP.f === 'all', "rpSet('all')", 'All')}</div>
+      ${list.length ? list.map(r => { const d = r.device || {}, ct = r.contact || {}, ph = digits(ct.phone);
+        return `<div style="border:1px solid var(--brd);border-radius:12px;padding:14px 16px;margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div><b>${esc(r.ws_name || 'Workshop')}</b> <span style="font-size:12px;color:var(--faint)">· ${esc(r.user_name || '')}${r.role ? ' (' + esc(r.role) + ')' : ''} · ${esc(r.plan || '')}</span></div><div style="font-size:12px;color:var(--faint)"><b style="color:${col[st(r)]}">${st(r).toUpperCase()}</b> · ${esc(String(r.created_at || '').slice(0, 16).replace('T', ' '))} UTC</div></div>
+          <div style="margin:8px 0;white-space:pre-wrap;font-size:14px;line-height:1.55"><span style="font-size:11px;font-weight:700;letter-spacing:.05em;color:var(--acc2);text-transform:uppercase">${esc(r.category || '')}</span><br>${esc(r.message)}</div>
+          <div style="font-size:12px;color:var(--faint)">Page: <b>${esc(r.page_label || r.page || '')}</b> · ${esc(d.device_type || '')} ${esc(d.platform || '')} · ${esc(d.viewport || '')} · ${esc(d.online === false ? 'offline' : 'online')} · build ${esc(r.app_build || '')}</div>
+          ${(r.errors || []).length ? `<details style="margin-top:6px"><summary style="cursor:pointer;font-size:12.5px;color:var(--dim)">${r.errors.length} recent error${r.errors.length === 1 ? '' : 's'}</summary><pre style="white-space:pre-wrap;font-size:11.5px;color:var(--dim);background:var(--bg2);border-radius:8px;padding:8px;margin:6px 0 0">${esc(r.errors.join('\n'))}</pre></details>` : ''}
+          ${d.ua ? `<details style="margin-top:4px"><summary style="cursor:pointer;font-size:12.5px;color:var(--dim)">Browser details</summary><div style="font-size:11.5px;color:var(--dim);margin-top:4px;word-break:break-all">${esc(d.ua)}</div></details>` : ''}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;align-items:center">${st(r) !== 'seen' ? `<button class="refresh-btn" type="button" onclick="rpSet2('${esc(r.id)}','seen')">Mark seen</button>` : ''}${st(r) !== 'resolved' ? `<button class="refresh-btn" type="button" onclick="rpSet2('${esc(r.id)}','resolved')">Resolved</button>` : `<button class="refresh-btn" type="button" onclick="rpSet2('${esc(r.id)}','new')">Reopen</button>`}${ph ? `<a class="refresh-btn" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${ph}?text=${encodeURIComponent('Hi ' + String(r.user_name || '').split(' ')[0] + ', about the problem you reported in Garage Pro: ')}">WhatsApp</a>` : ''}${ct.email ? `<a class="refresh-btn" style="text-decoration:none" href="mailto:${encodeURIComponent(ct.email)}?subject=${encodeURIComponent('Your Garage Pro report')}">Email</a>` : ''}${ct.phone ? `<span style="font-size:12px;color:var(--faint)">${esc(ct.phone)}</span>` : ''}<button class="refresh-btn" type="button" style="margin-left:auto" onclick="rpDel('${esc(r.id)}')">Delete</button></div></div>`; }).join('') : '<div class="empty-state"><p>Nothing here.</p></div>'}`;
+  }
+  window.rpSet = f => { RP.f = f; rpDraw(false); };
+  window.rpSet2 = async (id, status) => { const r = RP.items.find(x => x.id === id); if (!r) return; try { await fbDb.collection('problem_reports').doc(id).set({ status, status_at: new Date().toISOString() }, { merge: true }); r.status = status; rpDraw(false); } catch (e) { showToast('Could not save: ' + (e.message || e), 'bad'); } };
+  window.rpDel = async id => { if (!(await customConfirm({ title: 'Delete report?', body: 'This removes it permanently.', okText: 'Delete', danger: true }))) return; try { await fbDb.collection('problem_reports').doc(id).delete(); RP.items = RP.items.filter(x => x.id !== id); rpDraw(false); } catch (e) { showToast('Could not delete: ' + (e.message || e), 'bad'); } };
+
+  // ═════════ WHAT'S NEW (the notes workshops see in the app) ═════════
+  const WN = { items: [], err: '' };
+  async function wnDraw(reload) {
+    mount(); const p = document.getElementById('tab-whatsnew'); if (!p) return;
+    if (reload) { try { const q = await fbDb.collection('changelog').orderBy('date', 'desc').limit(60).get(); WN.items = q.docs.map(d => Object.assign({ id: d.id }, d.data())); WN.err = ''; } catch (e) { WN.err = 'Could not load: ' + (e.message || e); } }
+    p.innerHTML = `<div class="atab-title">What's new</div><div class="atab-sub">Notes workshops see under “What's new” in the app. Entries you add here show above the built-in recent-updates list.</div>${WN.err ? `<div class="empty-state"><p>${esc(WN.err)}</p></div>` : ''}
+      <div class="settings-section" style="max-width:680px"><h4>Add an update</h4>
+        <div style="display:grid;grid-template-columns:1fr 150px 150px;gap:10px"><input id="wnTitle" maxlength="90" placeholder="Title, e.g. Service plans" style="${inp}"><select id="wnTag" style="${inp}"><option>New</option><option>Improved</option><option>Fixed</option></select><input id="wnDate" type="date" value="${iso(Date.now())}" style="${inp}"></div>
+        <textarea id="wnBody" rows="3" maxlength="600" placeholder="One or two plain sentences on what it does and where to find it" style="${inp};width:100%;margin-top:10px"></textarea>
+        <div style="margin-top:10px"><button class="form-btn form-btn-save" type="button" onclick="wnAdd()">Publish</button></div></div>
+      ${WN.items.map(i => `<div style="border:1px solid var(--brd);border-radius:10px;padding:10px 14px;margin-bottom:8px;display:flex;justify-content:space-between;gap:10px"><div><b>${esc(i.title)}</b> <span style="font-size:11px;color:var(--acc2);font-weight:700">${esc(i.tag || '')}</span> <span style="font-size:12px;color:var(--faint)">${esc(i.date || '')}</span><div style="font-size:13px;color:var(--dim);margin-top:3px">${esc(i.body || '')}</div></div><button class="refresh-btn" type="button" onclick="wnDel('${esc(i.id)}')">Delete</button></div>`).join('')}`;
+  }
+  window.wnAdd = async () => {
+    const title = document.getElementById('wnTitle').value.trim(), body = document.getElementById('wnBody').value.trim(), date = document.getElementById('wnDate').value;
+    if (!title || !body || !date) return showToast('Add a title, a date and a short description', 'bad');
+    try { await fbDb.collection('changelog').add({ title, body, date, tag: document.getElementById('wnTag').value, created_at: new Date().toISOString() }); showToast('Published — workshops see it in the app', 'good'); wnDraw(true); } catch (e) { showToast('Could not publish: ' + (e.message || e), 'bad'); }
+  };
+  window.wnDel = async id => { if (!(await customConfirm({ title: 'Delete this update?', body: 'Workshops will no longer see it.', okText: 'Delete', danger: true }))) return; try { await fbDb.collection('changelog').doc(id).delete(); wnDraw(true); } catch (e) { showToast('Could not delete: ' + (e.message || e), 'bad'); } };
+
+  // ═════════ DAILY EMAIL (settings; the sending is done by email-relay/api/daily-report.js) ═════════
+  const _raa = window.renderAdminAccount;
+  window.renderAdminAccount = function () {
+    const r = _raa.apply(this, arguments);
+    const el = document.getElementById('adminAccountBody'); if (!el) return r;
+    const card = document.createElement('div'); card.className = 'settings-section'; card.style.maxWidth = '680px'; card.id = 'dailyEmailCard';
+    card.innerHTML = `<h4>Daily report email</h4><p style="color:var(--dim);font-size:13.5px;line-height:1.6;margin-bottom:12px">Every morning (about 8:30am UAE time) an email with: new sign-ups, who used the app, free periods ending soon, at-risk workshops and new problem reports.</p>
+      <div class="form-group"><label>Send it to</label><input id="deEmail" type="email" placeholder="you@example.com" autocomplete="off"></div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:13.5px;margin:8px 0 12px"><input type="checkbox" id="deOn" style="width:17px;height:17px"> Send it every day</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="form-btn form-btn-save" type="button" onclick="deSave()">Save</button><button class="refresh-btn" type="button" onclick="deTest()">Save and send a test now</button></div><div id="deMsg" style="font-size:12.5px;margin-top:8px;color:var(--dim)"></div>`;
+    el.appendChild(card);
+    fbDb.collection('admin_settings').doc('daily_report').get().then(d => { const v = d.exists ? d.data() : {}; document.getElementById('deEmail').value = v.email || ''; document.getElementById('deOn').checked = !!v.enabled; if (v.last_sent_date) document.getElementById('deMsg').textContent = 'Last sent for ' + v.last_sent_date + '.'; }).catch(e => { document.getElementById('deMsg').textContent = 'Could not load: ' + (e.message || e); });
+    return r;
+  };
+  async function deStore() {
+    const email = document.getElementById('deEmail').value.trim(), on = document.getElementById('deOn').checked;
+    if (on && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) { document.getElementById('deMsg').style.color = 'var(--red,#ff6b6b)'; document.getElementById('deMsg').textContent = 'Enter a valid email address.'; return false; }
+    await fbDb.collection('admin_settings').doc('daily_report').set({ email, enabled: on, updated_at: new Date().toISOString() }, { merge: true });
+    return true;
+  }
+  window.deSave = async () => { const m = document.getElementById('deMsg'); m.style.color = 'var(--dim)'; try { if (await deStore()) { m.style.color = 'var(--teal)'; m.textContent = 'Saved.'; } } catch (e) { m.style.color = 'var(--red,#ff6b6b)'; m.textContent = 'Could not save: ' + (e.message || e); } };
+  window.deTest = async () => {
+    const m = document.getElementById('deMsg'); m.style.color = 'var(--dim)'; m.textContent = 'Sending…';
+    try {
+      if (!(await deStore())) return;
+      const tok = await fbAuth.currentUser.getIdToken();
+      const r = await fetch(EMAIL_RELAY_URL.replace('/api/send', '/api/daily-report'), { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify({ test: true }) });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.ok) { m.style.color = 'var(--teal)'; m.textContent = 'Test sent to ' + document.getElementById('deEmail').value.trim() + ' — check the inbox and spam folder.'; }
+      else { m.style.color = 'var(--red,#ff6b6b)'; m.textContent = 'Not sent: ' + (j.error || ('HTTP ' + r.status)) + (r.status === 404 ? ' (the email relay has not been updated yet)' : ''); }
+    } catch (e) { m.style.color = 'var(--red,#ff6b6b)'; m.textContent = 'Not sent: ' + (e.message || e); }
+  };
+
+  // badges once the data is in
+  const poll = setInterval(async () => {
+    if (!currentUser || !currentUser.isAdmin || !fbDb) return;
+    clearInterval(poll); mount();
+    try { await arLoad(true); setBadge('atrisk', arRisks().length); } catch (_) {}
+    try { await rpLoad(); setBadge('reports', RP.items.filter(r => (r.status || 'new') === 'new').length); } catch (_) {}
+    setBadge('freeoffers', offers().filter(o => o.state === 'soon').length);
+  }, 2500);
+  window.__adminOps = { offers, riskOf, isFree, AR, RP, mount };
 })();
 </script>
 
