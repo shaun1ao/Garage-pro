@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Job board · Garage Pro</title><meta name="robots" content="noindex">
+<!-- Copyright (c) 2026 Garage Pro. All rights reserved. -->
+<style>
+:root{--bg:#080b10;--card:#121824;--line:#27324a;--txt:#eef3fa;--dim:#9fb0c6;--faint:#6c7b92}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:'Plus Jakarta Sans','Segoe UI',system-ui,sans-serif}
+button,input{font:inherit}
+#gate{min-height:100%;display:flex;align-items:center;justify-content:center;padding:20px}
+.box{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:30px 26px;text-align:center}
+.box h1{margin:0 0 6px;font-size:24px}.box p{color:var(--dim);font-size:14px;line-height:1.55;margin:0 0 18px}
+#code{width:100%;text-align:center;letter-spacing:.35em;font-size:28px;font-weight:800;text-transform:uppercase;padding:14px 10px;border-radius:12px;border:1px solid #2b3648;background:#0c1018;color:var(--txt)}
+#go{margin-top:14px;width:100%;padding:13px;border:0;border-radius:12px;background:#2f7bff;color:#fff;font-weight:700;font-size:16px;cursor:pointer}
+#err{color:#ff8a80;font-size:13.5px;min-height:20px;margin-top:10px}
+#board{display:none;position:fixed;inset:0;flex-direction:column;padding:1.6vh 1.4vw;overflow:hidden}
+header{display:flex;align-items:center;gap:1.5vw;margin-bottom:1.4vh}header h1{margin:0;font-size:clamp(18px,2.4vw,42px)}
+.cnt{color:var(--dim);font-size:clamp(12px,1.2vw,22px)}.clk{margin-left:auto;font-size:clamp(16px,2vw,36px);font-weight:700}
+header button{background:#151b26;color:var(--txt);border:1px solid #2b3648;border-radius:8px;padding:8px 14px;cursor:pointer}
+.body{flex:1;display:flex;flex-direction:column;gap:1.6vh;min-height:0}
+.bays{display:grid;grid-template-columns:repeat(auto-fit,minmax(max(220px,19vw),1fr));gap:.8vw;overflow:auto;flex:1.2;align-content:start}
+.bay{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.2vh 1vw}.bay.free{opacity:.45;border-style:dashed}
+.bh{display:flex;justify-content:space-between;gap:8px;font-size:clamp(11px,1vw,18px);color:var(--dim);font-weight:700}
+.pl{font-weight:800;font-size:clamp(20px,2.4vw,44px);margin:.4vh 0}.car,.who{font-size:clamp(12px,1.15vw,21px)}.car{color:#b9c6da}.who{margin-top:.4vh;font-weight:700}
+.bf{display:inline-block;margin-top:.8vh;border-radius:6px;padding:3px 9px;font-weight:800;font-size:clamp(10px,.9vw,16px)}
+.cols{display:grid;grid-template-columns:repeat(4,1fr);gap:.8vw;flex:1;min-height:0}
+.col{background:#0f141d;border:1px solid #222c3d;border-radius:14px;padding:1vh .9vw;overflow:hidden}
+.col h3{margin:0 0 .8vh;font-size:clamp(13px,1.3vw,24px);display:flex;gap:8px;align-items:baseline}.col h3 small{margin-left:auto;color:var(--faint);font-weight:400}
+.row{display:flex;gap:.8vw;border-top:1px solid #1d2636;padding:.7vh 0;align-items:baseline}.row b{font-size:clamp(14px,1.35vw,25px);white-space:nowrap}.row span{font-size:clamp(11px,1vw,18px);color:#c4d0e2;min-width:0}.row small{display:block;color:#7f90aa}
+.none{color:#5f6e86;font-size:clamp(12px,1.1vw,20px)}
+#stale{display:none;background:#4a3410;color:#ffd48a;padding:6px 12px;border-radius:8px;margin-bottom:1vh;font-size:clamp(12px,1.1vw,18px)}
+@media(max-width:900px){#board{overflow:auto}.body{flex:none}.cols{grid-template-columns:1fr}}
+</style></head><body>
+<div id="gate"><div class="box"><h1>Job board</h1><p>Enter the code from <b>Job board</b> in your Garage Pro app (Job board → Show on a TV).</p>
+<input id="code" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-2345" inputmode="text"><button id="go" type="button">Show the board</button><div id="err"></div></div></div>
+<div id="board"><header><h1 id="shop"></h1><span class="cnt" id="cnt"></span><span class="clk" id="clk"></span><button type="button" id="fs">Full screen</button><button type="button" id="out">Change code</button></header><div id="stale"></div><div class="body" id="body"></div></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script>
+firebase.initializeApp({apiKey:"AIzaSyA1PzbhboU9Qdlpqs5cbLR3hsvFpWXCI54",authDomain:"garagepro26.firebaseapp.com",projectId:"garagepro26",storageBucket:"garagepro26.firebasestorage.app",messagingSenderId:"605094681607",appId:"1:605094681607:web:095fbfb8ff0446faaedea2"});
+const db=firebase.firestore(),$=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let unsub=null,feed=null,page=0,tick=0;
+const clean=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,8);
+const fmt=c=>c.length>4?c.slice(0,4)+'-'+c.slice(4):c;
+$('code').addEventListener('input',e=>{e.target.value=fmt(clean(e.target.value))});
+$('code').addEventListener('keydown',e=>{if(e.key==='Enter')start()});
+$('go').onclick=()=>start();
+$('out').onclick=()=>{try{localStorage.removeItem('gp_board_code')}catch(_){}if(unsub)unsub();unsub=null;feed=null;location.hash='';$('board').style.display='none';$('gate').style.display='flex';$('code').value=''};
+$('fs').onclick=()=>{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen().catch(()=>{})};
+function start(code){
+  code=clean(code||$('code').value);
+  if(code.length<8){$('err').textContent='The code has 8 letters and numbers.';return}
+  $('err').textContent='';$('go').disabled=true;
+  if(unsub)unsub();
+  let first=true;
+  unsub=db.collection('board_feeds').doc(code).onSnapshot(s=>{
+    $('go').disabled=false;
+    if(!s.exists){if(first){$('err').textContent='That code was not found. Check it in the app, or ask for a new one.';try{localStorage.removeItem('gp_board_code')}catch(_){}}else{feed=null;show('The workshop has turned this board off or changed its code.')}if(first&&unsub){unsub();unsub=null}first=false;return}
+    first=false;feed=s.data();try{localStorage.setItem('gp_board_code',code)}catch(_){}
+    $('gate').style.display='none';$('board').style.display='flex';paint();
+  },e=>{$('go').disabled=false;$('err').textContent='Could not connect: '+(e.code==='permission-denied'?'code not accepted':e.message||e)});
+}
+function show(msg){$('gate').style.display='flex';$('board').style.display='none';$('err').textContent=msg}
+const SC=s=>s==='In Progress'?'#2fd47a':/Parts/.test(s)?'#ffb84c':/Estimate/.test(s)?'#b48cff':s==='Ready for Pickup'?'#3fd0ff':'#9fb0c6';
+const FLAG={approval:'<div class="bf" style="background:#3a2a5e;color:#d9c8ff">WAITING FOR APPROVAL</div>',parts:'<div class="bf" style="background:#4a3410;color:#ffd48a">WAITING FOR PARTS</div>'};
+function paint(){
+  if(!feed)return;const f=feed;$('shop').textContent=f.shop||'Workshop';
+  const bays=(f.bays||[]).map(b=>`<div class="bay ${b.busy?'':'free'}"><div class="bh"><span>${esc(b.label)}</span>${b.status?`<span style="color:${SC(b.status)}">● ${esc(b.status)}</span>`:''}</div>${b.busy?`<div class="pl">${esc(b.plate)}</div><div class="car">${esc(b.car||'')}</div><div class="who">${b.who?'👤 '+esc(b.who):'<span style="color:#6c7b92">Not assigned</span>'}</div>${FLAG[b.flag]||''}`:'<div class="car" style="margin-top:1.2vh">Free</div>'}</div>`).join('');
+  const col=(t,c,l)=>{l=l||[];const per=Math.max(3,Math.floor(innerHeight*.34/62)),pages=Math.max(1,Math.ceil(l.length/per)),pg=page%pages;
+    return `<div class="col"><h3 style="color:${c}">${t} <b>${l.length}</b>${pages>1?`<small>${pg+1}/${pages}</small>`:''}</h3>${l.slice(pg*per,pg*per+per).map(r=>`<div class="row"><b>${esc(r.p||'—')}</b><span>${esc(r.a||'')}${r.b?`<small>${esc(r.b)}</small>`:''}</span></div>`).join('')||'<div class="none">None</div>'}</div>`};
+  $('body').innerHTML=`<div class="bays">${bays||'<div class="none">No bays set up yet.</div>'}</div><div class="cols">${col('Waiting for approval','#c3a6ff',f.approval)}${col('Waiting for parts','#ffb84c',f.parts)}${col('Washing / ready','#3fd0ff',f.ready)}${col('In the queue','#9fb0c6',f.queue)}</div>`;
+  $('cnt').textContent=`${f.busy||0}/${f.total||0} bays busy · ${f.jobs||0} open job${f.jobs===1?'':'s'}`;
+  $('clk').textContent=new Date().toLocaleString([],{weekday:'short',hour:'2-digit',minute:'2-digit'});
+  const age=Date.now()-Date.parse(f.at||0),st=$('stale');
+  if(age>10*60000||navigator.onLine===false){st.style.display='block';st.textContent=navigator.onLine===false?'No internet — this may be out of date.':'Last update from the workshop app '+Math.round(age/60000)+' minutes ago. Keep Garage Pro open on one computer in the workshop to keep this live.'}else st.style.display='none';
+}
+setInterval(()=>{if(feed){if(++tick%2===0)page++;paint()}},5000);
+let lock=null;async function wake(){try{if(navigator.wakeLock&&feed&&!document.hidden)lock=await navigator.wakeLock.request('screen')}catch(_){}}
+document.addEventListener('visibilitychange',wake);
+let saved='';try{saved=location.hash.slice(1)||localStorage.getItem('gp_board_code')||''}catch(_){}
+if(clean(saved).length===8){$('code').value=fmt(clean(saved));start(saved);wake()}
+</script></body></html>
