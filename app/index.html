@@ -27063,6 +27063,76 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
 })();
 
 </script>
+<script>
+// ═════════════════════════════════════════════════════════════════════════════
+//  WEB JOB BOARD — publishes a snapshot of the board to board_feeds/{code}; garagepro.me/jobboard shows it for anyone who enters the code
+// ═════════════════════════════════════════════════════════════════════════════
+(function () {
+  const esc = s => escapeHtml(String(s == null ? '' : s)), g = id => document.getElementById(id), S = () => (D.settings || (D.settings = {}));
+  const fmt = c => c ? c.slice(0, 4) + '-' + c.slice(4) : '';
+  const bk = j => (D.bookings || []).find(b => b.id === j.booking_id) || {};
+  const car = (j, b) => [b.make || j.make, b.model || j.model].filter(Boolean).join(' ');
+  const who = j => (j.mechanics && j.mechanics.length ? j.mechanics : [j.mechanic]).filter(Boolean).join(', ');
+  const lim = (a, n) => a.slice(0, n);
+  function waiting(j) { const o = []; (D.parts_requests || []).filter(r => r.job_id === j.id).forEach(r => _prRequestItems(r).forEach(it => { if (it.status === 'Pending' || it.status === 'Ordered') o.push(it.name + (it.qty > 1 ? ' ×' + it.qty : '') + (it.status === 'Ordered' ? ' (ordered)' : '')); })); return o; }
+  const wApp = j => j.status === 'Estimate Sent' || !!j.awaiting_new_approval;
+  function model() {
+    const names = S().board_names_web === true, jobs = (D.jobs || []).filter(j => !j.hidden_at && !['Delivered', 'Cancelled'].includes(j.status || ''));
+    const bays = (D.bays || []).slice().sort((a, b) => String(a.type || '').localeCompare(String(b.type || '')) || String(a.num || '').localeCompare(String(b.num || ''), undefined, { numeric: true }));
+    const approval = jobs.filter(wApp), parts = jobs.filter(j => !['Ready for Pickup', 'Washing'].includes(j.status) && (['Parts Ordered', 'Parts Not Available'].includes(j.status) || waiting(j).length)), ready = jobs.filter(j => j.status === 'Ready for Pickup' || j.status === 'Washing');
+    const nm = j => names && j.cust_name ? j.cust_name + ' · ' : '';
+    const bayRows = bays.map(bay => { const j = jobs.find(x => x.booking_id && x.booking_id === bay.booking_id), b = (D.bookings || []).find(x => x.id === bay.booking_id) || {}, busy = !!(bay.booking_id || bay.plate);
+      return { label: (bay.type ? bay.type + ' · ' : '') + 'Bay ' + (bay.num || ''), busy, plate: busy ? (bay.plate || b.plate || '') : '', car: busy ? ((car(j || {}, b) || (j && j.type) || b.service || '') + (names && (b.cust_name || (j && j.cust_name)) ? ' · ' + (b.cust_name || j.cust_name) : '')) : '', status: j ? j.status || '' : '', who: j ? who(j) : '', flag: j && wApp(j) ? 'approval' : j && parts.includes(j) ? 'parts' : '' }; });
+    const queue = (D.queue || []).map(q => (D.bookings || []).find(b => b.id === q.booking_id) || q).filter(Boolean);
+    return { shop: S().workshop_name || 'Workshop', busy: bayRows.filter(b => b.busy).length, total: bayRows.length, jobs: jobs.length, bays: lim(bayRows, 40),
+      approval: lim(approval.map(j => ({ p: j.plate, a: nm(j) + (car(j, bk(j)) || j.type || ''), b: j.estimate_sent_at ? 'sent ' + String(j.estimate_sent_at).slice(5, 16) : '' })), 30),
+      parts: lim(parts.map(j => ({ p: j.plate, a: waiting(j).slice(0, 2).join(', ') || j.status, b: who(j) })), 30),
+      ready: lim(ready.map(j => ({ p: j.plate, a: nm(j) + j.status, b: j.pickup_date ? 'pickup ' + String(j.pickup_date).slice(5) + ' ' + (j.pickup_time || '') : '' })), 30),
+      queue: lim(queue.map(b => ({ p: b.plate, a: b.service || '', b: names && b.cust_name ? b.cust_name : '' })), 30) };
+  }
+  let lastJson = '', lastAt = 0, busy = false;
+  async function publish(force) {
+    const code = S().board_code; if (!code || busy || !fbAuth.currentUser) return;
+    let m; try { m = model(); } catch (_) { return; }
+    const json = JSON.stringify(m), now = Date.now();
+    if (!force && json === lastJson && now - lastAt < 240000) return;
+    busy = true;
+    try { await fbDb.collection('board_feeds').doc(code).set(Object.assign({ uid: wsUid(), at: new Date().toISOString() }, m)); lastJson = json; lastAt = now; }
+    catch (e) { console.warn('[web board]', e && e.code); }
+    busy = false;
+  }
+  setInterval(() => { if (navigator.onLine !== false && !document.hidden) publish(false); }, 20000);
+  function newCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = new Uint8Array(8); crypto.getRandomValues(b); return Array.from(b, x => A[x & 31]).join(''); }
+  async function save() { try { await wsSave('settings', [D.settings]); } catch (e) { showToast('Could not save: ' + (e.message || e), 'bad'); throw e; } }
+  function card() {
+    const p = g('tab-board'); if (!p) return; let el = g('gpWebBoard');
+    if (!el) { el = document.createElement('div'); el.id = 'gpWebBoard'; el.style.cssText = 'margin-top:26px;max-width:620px;padding:16px 18px;border:1px solid var(--brd);border-radius:14px;background:var(--bg2)'; p.appendChild(el); }
+    const code = S().board_code, b = 'padding:9px 14px;border-radius:9px;border:1px solid var(--brd2);background:var(--bg);color:var(--txt);cursor:pointer;font:inherit';
+    el.innerHTML = `<h3 style="margin:0 0 6px">Show it on a TV from any browser</h3><div style="color:var(--faint);font-size:13.5px;line-height:1.6;margin-bottom:12px">On the TV (or any screen), open <b>garagepro.me/jobboard</b> and type the code below. No sign-in needed on the TV. The board is updated by this app, so keep Garage Pro open on one computer in the workshop.</div>
+      ${code ? `<div style="font-size:32px;font-weight:800;letter-spacing:.2em;margin:4px 0 12px">${esc(fmt(code))}</div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:13.5px;margin-bottom:12px"><input type="checkbox" id="wbNames" ${S().board_names_web === true ? 'checked' : ''} onchange="gpWebBoardNames(this.checked)" style="width:17px;height:17px"> Show customer names on the web board (leave off if customers can see the screen)</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" style="${b}" onclick="gpWebBoardNew()">New code</button><button type="button" style="${b}" onclick="gpWebBoardOff()">Turn off</button></div>
+      <div style="font-size:12px;color:var(--faint);margin-top:10px;line-height:1.5">Anyone who has the code can see the plates and jobs on the board. Press <b>New code</b> if it gets shared by mistake; the old one stops working at once.</div>`
+      : `<button type="button" class="add-btn" onclick="gpWebBoardNew()">Get a code</button>`}`;
+  }
+  window.gpWebBoardNew = async () => {
+    if (!isOwnerRole() && !isServiceAdvisorRole()) return showToast('Only the owner or service advisor can do this', 'bad');
+    const old = S().board_code; S().board_code = newCode();
+    try { await save(); } catch (_) { S().board_code = old; return; }
+    if (old) fbDb.collection('board_feeds').doc(old).delete().catch(() => {});
+    lastJson = ''; await publish(true); card(); showToast('New code ready', 'good');
+  };
+  window.gpWebBoardOff = async () => {
+    if (!(await customConfirm('Turn off the web board? The screen will stop showing the board.', { title: 'Turn off', okLabel: 'Turn off' }))) return;
+    const old = S().board_code; S().board_code = ''; try { await save(); } catch (_) { S().board_code = old; return; }
+    if (old) fbDb.collection('board_feeds').doc(old).delete().catch(() => {}); card();
+  };
+  window.gpWebBoardNames = async on => { S().board_names_web = !!on; try { await save(); } catch (_) {} lastJson = ''; publish(true); };
+  const _st = window.switchTab;
+  if (typeof _st === 'function') window.switchTab = function (t) { const r = _st.apply(this, arguments); if (t === 'board') setTimeout(() => { try { card(); } catch (e) { console.warn('[web board card]', e); } }, 60); return r; };
+  window.__gpWebBoard = { model, publish, card };
+})();
+</script>
 <script src="../gp-busy.js"></script>
 </body>
 </html>
