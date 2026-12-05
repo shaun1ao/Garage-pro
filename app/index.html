@@ -26554,6 +26554,120 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
   window.__gp3 = { code128, shelfCode, shelves, labelsHtml, info, MS, paintBoard };
 })();
 </script>
+<script>
+// ═════════════════════════════════════════════════════════════════════════════
+//  REPORT A PROBLEM · WHAT'S NEW · (small) workshop stats for the owner's admin panel
+//  • "Report a problem" (sidebar) sends the workshop's description plus the page, device and recent errors to problem_reports.
+//  • "What's new" lists recent updates: entries the owner publishes in the admin panel (changelog) + the built-in list below.
+//  • Once in a while the job count is written to the workshop's own profile (users/{uid}.job_count) so the admin panel can see
+//    who signed up but never created a job. Only a number — no job content.
+// ═════════════════════════════════════════════════════════════════════════════
+(function () {
+  const esc = s => escapeHtml(String(s == null ? '' : s));
+  const g = id => document.getElementById(id);
+  const BUILD = '2026-12-05';
+
+  // ───────── recent errors, kept in memory only until a report is sent ─────────
+  const ERRS = [];
+  const note = m => { ERRS.push(String(m).replace(/\s+/g, ' ').slice(0, 300)); if (ERRS.length > 8) ERRS.shift(); };
+  window.addEventListener('error', e => note((e.message || 'error') + ' @' + String(e.filename || '').split('/').pop() + ':' + (e.lineno || '')));
+  window.addEventListener('unhandledrejection', e => note('Promise: ' + ((e.reason && e.reason.message) || e.reason)));
+  try { const ce = console.error; console.error = function () { try { note(Array.from(arguments).map(a => (a && a.message) || String(a)).join(' ')); } catch (_) {} return ce.apply(this, arguments); }; } catch (_) {}
+
+  const deviceInfo = () => {
+    const ua = navigator.userAgent || '';
+    return { ua: ua.slice(0, 300), platform: String(navigator.platform || '').slice(0, 40), device_type: /iPad|Tablet/i.test(ua) ? 'tablet' : /Mobi|Android|iPhone/i.test(ua) ? 'phone' : 'computer',
+      viewport: innerWidth + 'x' + innerHeight, screen: ((screen && screen.width) || 0) + 'x' + ((screen && screen.height) || 0), dpr: window.devicePixelRatio || 1, lang: String(navigator.language || '').slice(0, 12), online: navigator.onLine !== false, touch: 'ontouchstart' in window };
+  };
+  const pageNow = () => ({ page: String(typeof currentTab !== 'undefined' ? currentTab : '').slice(0, 40), page_label: String((typeof TAB_TITLES !== 'undefined' && TAB_TITLES[currentTab]) || currentTab || '').slice(0, 60) });
+  const owner = () => { try { return (D.settings && D.settings.workshop_name) || (userProfile && (userProfile.workshop_name || userProfile.garageName)) || ''; } catch (_) { return ''; } };
+
+  let lastSent = 0;
+  window.gpReportOpen = function () {
+    const prof = (typeof userProfile !== 'undefined' && userProfile) || {}, em = (fbAuth.currentUser && fbAuth.currentUser.email) || '';
+    const pre = { phone: prof.phone || (prof.profile && prof.profile.phone) || '', email: /@staff\.garagepro\.me$/i.test(em) ? '' : em };
+    const peek = Object.assign({ page: pageNow().page_label, role: (currentWorker && currentWorker.role) || '', app_build: BUILD }, deviceInfo(), { recent_errors: ERRS.slice() });
+    delete peek.ua;
+    openModal({ title: 'Report a problem', saveLabel: 'Send report', body: `
+      <div style="font-size:13px;color:var(--dim);line-height:1.55;margin-bottom:12px">Tell us what went wrong or what is confusing. It goes straight to the Garage Pro team.</div>
+      <div class="f-grp"><label>What kind of problem?</label><select id="rp-cat"><option>Something is broken</option><option>Something is confusing</option><option>Idea or request</option><option>Other</option></select></div>
+      <div class="f-grp"><label>What happened? <span class="req">*</span></label><textarea id="rp-msg" rows="5" maxlength="1500" placeholder="What were you trying to do, and what did you see instead?"></textarea></div>
+      <div class="f-row"><div class="f-grp"><label>Phone (so we can call you back)</label><input id="rp-ph" type="tel" maxlength="30" value="${esc(pre.phone)}"></div><div class="f-grp"><label>Email</label><input id="rp-em" type="email" maxlength="120" value="${esc(pre.email)}"></div></div>
+      <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:1.5;margin-top:4px"><input type="checkbox" id="rp-tech" checked style="width:17px;height:17px;margin-top:2px"> <span>Include the page I am on and technical details (device, browser, recent error messages). Error messages are shortened, and no job or customer details are collected.</span></label>
+      <details style="margin-top:8px"><summary style="cursor:pointer;font-size:12.5px;color:var(--faint)">What will be sent</summary><pre style="white-space:pre-wrap;font-size:11.5px;color:var(--dim);background:var(--bg2);border-radius:8px;padding:8px;margin:6px 0 0">${esc(JSON.stringify(peek, null, 1))}</pre></details>
+      <div class="f-err"></div>`,
+      onSave: async () => {
+        const msg = (g('rp-msg').value || '').trim(), tech = g('rp-tech').checked;
+        if (msg.length < 10) throw new Error('Please describe the problem in a sentence or two.');
+        if (Date.now() - lastSent < 30000) throw new Error('One report at a time, please wait a moment.');
+        if (!fbAuth.currentUser) throw new Error('You are signed out. Sign in again and retry.');
+        const sub = (typeof currentSub === 'function' && currentSub()) || {};
+        const doc = Object.assign({
+          id: uid('rep'), uid: fbAuth.currentUser.uid, ws_uid: wsUid() || '', ws_name: String(owner()).slice(0, 80), plan: String(sub.planName || sub.plan || '').slice(0, 40),
+          user_name: String((currentWorker && currentWorker.name) || '').slice(0, 60), role: String((currentWorker && currentWorker.role) || '').slice(0, 30),
+          category: g('rp-cat').value, message: msg, contact: { phone: (g('rp-ph').value || '').trim().slice(0, 30), email: (g('rp-em').value || '').trim().slice(0, 120) },
+          status: 'new', created_at: new Date().toISOString(), app_build: BUILD
+        }, tech ? Object.assign(pageNow(), { device: deviceInfo(), errors: ERRS.slice(-8) }) : { page: '', page_label: '' });
+        await fbDb.collection('problem_reports').doc(doc.id).set(doc);
+        lastSent = Date.now(); closeModal(); showToast(navigator.onLine === false ? 'Saved — it will be sent when you are back online' : 'Thank you — your report was sent', 'good');
+        try { audit('problem-report', doc.category, {}); } catch (_) {}
+      } });
+  };
+
+  // ───────── What's new ─────────
+  const BUILT_IN = [
+    { date: '2026-12-05', tag: 'New', title: 'Report a problem', body: 'Something wrong or confusing? Use “Report a problem” in the menu. It reaches us with the page you were on.' },
+    { date: '2026-12-01', tag: 'Improved', title: 'Settings in sections', body: 'Settings now opens on a list of sections (workshop profile, team, messages, billing, extra features…) so each setting is easier to find.' },
+    { date: '2026-11-29', tag: 'New', title: 'Service plans, job board and stocker mode', body: 'Sell prepaid visit plans, show jobs on a big workshop screen, and scan shelf stickers to see what is on each shelf. Switch them on or off under Settings → Extra features.' },
+    { date: '2026-11-29', tag: 'New', title: 'Signatures', body: 'Customers sign to approve an estimate, and cars are checked out with the collector’s and the staff member’s signature, printed on the invoice. Staff can keep a saved signature on the Workers tab.' },
+    { date: '2026-11-29', tag: 'New', title: 'Let the customer pick the pickup time', body: 'In Inform client, send the customer a link to choose a collection slot themselves.' },
+    { date: '2026-11-29', tag: 'Improved', title: 'Parts requests', body: 'Add labour to an estimate from a parts request, change a requested quantity, and mark a part as already in your inventory.' },
+    { date: '2026-11-23', tag: 'New', title: 'Warranty, online payment link and offline mode', body: 'Track warranties and claims, show a Pay online button on invoice links, and keep working when the Wi-Fi drops (changes sync when you are back).' },
+    { date: '2026-11-23', tag: 'New', title: 'India e-invoice (IRN) file', body: 'Create the e-invoice file for B2B invoices and print the IRN and QR on the invoice.' }
+  ];
+  let remote = null;
+  async function loadRemote() { if (remote) return remote; try { const q = await fbDb.collection('changelog').orderBy('date', 'desc').limit(30).get(); remote = q.docs.map(d => d.data()); } catch (_) { remote = []; } return remote; }
+  const seenKey = 'gp_wn_seen';
+  const seen = () => { try { return localStorage.getItem(seenKey) || ''; } catch (_) { return ''; } };
+  async function refreshDot() {
+    const all = (await loadRemote()).concat(BUILT_IN), newest = all.map(i => i.date || '').sort().pop() || '';
+    const dot = g('gpWnDot'); if (dot) dot.style.display = newest > seen() ? 'inline-block' : 'none';
+  }
+  window.gpWhatsNew = async function () {
+    const all = (await loadRemote()).concat(BUILT_IN).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const tagCol = { New: 'var(--teal)', Improved: 'var(--acc2)', Fixed: 'var(--blue,#639fff)' };
+    _openSubModal({ title: 'What’s new', bodyHtml: all.map(i => `<div style="border-top:1px solid var(--brd);padding:11px 0"><div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap"><b style="font-size:14px">${esc(i.title)}</b><span style="font-size:10.5px;font-weight:800;letter-spacing:.05em;color:${tagCol[i.tag] || 'var(--acc2)'}">${esc(String(i.tag || '').toUpperCase())}</span><span style="font-size:12px;color:var(--faint);margin-left:auto">${esc(i.date)}</span></div><div style="font-size:13px;color:var(--dim);line-height:1.55;margin-top:3px">${esc(i.body)}</div></div>`).join(''),
+      footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Close</button>` });
+    try { localStorage.setItem(seenKey, all.map(i => i.date || '').sort().pop() || ''); } catch (_) {}
+    refreshDot();
+  };
+
+  // ───────── sidebar entries ─────────
+  function mountButtons() {
+    if (g('gpWnBtn')) return;
+    const anchor = document.querySelector('.snav[onclick^="toggleLightMode"]'); if (!anchor) return;
+    const mk = (id, html, fn) => { const b = document.createElement('button'); b.className = 'snav'; b.id = id; b.type = 'button'; b.setAttribute('onclick', fn); b.innerHTML = html; return b; };
+    anchor.before(mk('gpWnBtn', `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1L3.2 9.4l6.1-.8z"/></svg><span>What’s new</span><span id="gpWnDot" style="display:none;width:8px;height:8px;border-radius:50%;background:var(--acc);margin-left:auto"></span>`, 'gpWhatsNew()'));
+    anchor.before(mk('gpRpBtn', `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-12 7.6L3 21l1.9-5.6A8.4 8.4 0 1 1 21 11.5z"/><path d="M12 8v4M12 16h.01"/></svg><span>Report a problem</span>`, 'gpReportOpen()'));
+    refreshDot();
+  }
+
+  // ───────── job count for the admin's at-risk list ─────────
+  let lastCount = null;
+  async function pushStats() {
+    try {
+      if (!fbAuth.currentUser || !wsUid() || !Array.isArray(D.jobs)) return;
+      const n = D.jobs.length; if (n === lastCount) return;
+      await fbDb.collection('users').doc(wsUid()).set({ job_count: n, stats_at: new Date().toISOString() }, { merge: true }); lastCount = n;
+    } catch (e) { console.warn('[stats]', e && e.code); }
+  }
+
+  const _ea = window.enterApp;
+  if (typeof _ea === 'function') window.enterApp = function () { const r = _ea.apply(this, arguments); setTimeout(() => { try { mountButtons(); } catch (_) {} }, 600); setTimeout(pushStats, 12000); return r; };
+  setInterval(pushStats, 30 * 60 * 1000);
+  window.__appOps = { ERRS, deviceInfo, BUILT_IN, mountButtons, pushStats };
+})();
+</script>
 <script src="../gp-busy.js"></script>
 </body>
 </html>
