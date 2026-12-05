@@ -262,7 +262,7 @@ async function lookupPlate() {
   const pn = (F.fPlate || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const box = $('vFound'); if (!box || pn.length < 6 || pn === lookupPlate.last) return; lookupPlate.last = pn;
   try {
-    const snap = await db.collection('vehicle_registry').doc(pn).get();
+    const snap = await db.collection('vehicle_public').doc(pn).get();
     if (!snap.exists) { box.style.display = 'none'; return; }
     const r = snap.data(), got = [];
     const setPick = (id, val, list) => { if (!val || F[id]) return; if (list && list.includes(val)) F[id] = val; else if (list && !list.some(x => x.toLowerCase() === String(val).toLowerCase())) { F[id] = OTHER; F[id + 'O'] = val; } else F[id] = (list || []).find(x => x.toLowerCase() === String(val).toLowerCase()) || val; got.push(id); };
@@ -271,7 +271,6 @@ async function lookupPlate() {
     setPick('vYear', String(r.year || ''), yearOpts());
     setPick('vColour', r.color || r.colour, COLOURS);
     if (r.fuel_type && !F.vFuel && FUELS.includes(r.fuel_type)) { F.vFuel = r.fuel_type; got.push('vFuel'); }
-    if (r.vin && !F.vVin) { F.vVin = String(r.vin).toUpperCase().slice(0, 17); got.push('vVin'); }
     syncVehicleUI(); applyF();
     const missing = [['vMake', 'make'], ['vModel', 'model'], ['vYear', 'year'], ['vColour', 'colour'], ['vFuel', 'fuel']].filter(([id]) => !vval(id)).map(x => x[1]);
     box.style.display = 'block';
