@@ -12350,7 +12350,7 @@ function _findVehicleByPlateNorm(pn) {
 //  Every workshop upserts the vehicles it services here, so a QR (or plate)
 //  from ANY workshop resolves to the car + owner details at any other. This is
 //  what makes one QR portable across the whole Garage Pro network.
-//  Firestore: vehicle_registry/{plateNorm}  (public read+write).
+//  Firestore: vehicle_registry/{plateNorm}  (signed-in workshops only; skipped when Settings → Data & account → sharing is off) + vehicle_public/{plateNorm} (vehicle details only).
 // ══════════════════════════════════════════════════════════════════════════
 // Stores EVERY field we hold locally for this vehicle + owner so a scan at
 // ANY workshop (including this one, on a different device) can fully
@@ -12360,7 +12360,8 @@ async function _registryUpsert(veh, cust) {
     if (!fbDb || !veh || !veh.plate) return;
     const pn = _plateNorm(veh.plate);
     if (!pn) return;
-    await fbDb.collection('vehicle_registry').doc(pn).set({
+    if ((D.settings || {}).share_registry !== false) await fbDb.collection('vehicle_registry').doc(pn).set({
+      workshop_uid:  wsUid() || '',
       plate:         veh.plate,
       plate_norm:    pn,
       plate_state:   veh.plate_state || '',
@@ -12394,6 +12395,8 @@ async function _registryUpsert(veh, cust) {
       workshop_name: D.settings?.workshop_name || userProfile?.workshop_name || '',
       updated_at:    nowStr()
     }, { merge: true });
+    // vehicle details only (no owner) for the public booking page
+    await fbDb.collection('vehicle_public').doc(pn).set({ plate: veh.plate, make: veh.make || veh.veh_make || '', model: veh.model || veh.veh_model || '', year: String(veh.year || veh.veh_year || ''), color: veh.color || veh.colour || '', fuel_type: veh.fuel_type || '', updated_at: nowStr() }, { merge: true });
   } catch (e) { console.warn('[registry upsert]', e); }
 }
 async function _registryLookup(pn) {
@@ -26666,6 +26669,52 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
   if (typeof _ea === 'function') window.enterApp = function () { const r = _ea.apply(this, arguments); setTimeout(() => { try { mountButtons(); } catch (_) {} }, 600); setTimeout(pushStats, 12000); return r; };
   setInterval(pushStats, 30 * 60 * 1000);
   window.__appOps = { ERRS, deviceInfo, BUILT_IN, mountButtons, pushStats };
+})();
+</script>
+<script>
+// ═════════════════════════════════════════════════════════════════════════════
+//  SETTINGS SWITCH: share vehicle + owner details with other Garage Pro workshops (shared QR scanning)
+//  On by default (that is how the portable vehicle QR works). Off = only vehicle details (no owner) are saved, and the workshop
+//  can also blank the owner details it shared earlier.
+// ═════════════════════════════════════════════════════════════════════════════
+(function () {
+  const esc = s => escapeHtml(String(s == null ? '' : s)), g = id => document.getElementById(id);
+  const on = () => (D.settings || {}).share_registry !== false;
+  function card() {
+    return `<div class="card" style="padding:18px"><h3 style="margin:0 0 6px">Sharing with other Garage Pro workshops</h3>
+      <div style="color:var(--faint);font-size:13px;line-height:1.55;margin-bottom:12px;max-width:640px">When you save a vehicle, a card with its details <b>and the owner's contact details</b> is stored so that another signed-in Garage Pro workshop can scan the car's QR sticker or look up its plate and fill in a booking without retyping. It is never public and cannot be browsed. Turn this off to keep owner details to yourselves — only the vehicle's make, model, year, colour and fuel are then saved, for the booking page's auto-fill.</div>
+      <label style="display:flex;gap:9px;align-items:center;font-weight:600"><input type="checkbox" id="g4-share" ${on() ? 'checked' : ''} style="width:17px;height:17px"> Share vehicle and owner details with other Garage Pro workshops</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button type="button" class="add-btn" onclick="gp4Save()">Save</button><button type="button" class="mini-btn" onclick="gp4Clear()" title="Blank the owner details of the cars you have already shared">Remove owner details I already shared</button></div><div id="g4-msg" style="font-size:12.5px;color:var(--dim);margin-top:8px"></div></div>`;
+  }
+  const _rs = window.renderSettings;
+  if (typeof _rs === 'function') window.renderSettings = async function () {
+    const r = await _rs.apply(this, arguments);
+    try { const body = g('settingsBody'); if (body && isAdminRole() && !g('gp4CardHost')) { const grid = body.firstElementChild; if (grid && grid.id !== 'setNav') { const h = document.createElement('div'); h.id = 'gp4CardHost'; h.dataset.cat = 'data'; h.innerHTML = card(); grid.appendChild(h); } } } catch (e) { console.warn('[gp4]', e); }
+    return r;
+  };
+  window.gp4Save = async function () {
+    D.settings = D.settings || {}; const was = on(); D.settings.share_registry = g('g4-share').checked;
+    try { await wsSaveSettings(); } catch (e) { D.settings.share_registry = was; return showToast('Save failed: ' + (e.message || e), 'bad'); }
+    showToast('Saved', 'good');
+    if (was && !on() && await customConfirm('Sharing is now off for new cars. Also blank the owner details you shared earlier, so other workshops can no longer see them?', { title: 'Remove earlier details?', okLabel: 'Remove them', cancelLabel: 'Keep them', danger: false })) gp4Clear(true);
+  };
+  window.gp4Clear = async function (skipAsk) {
+    if (skipAsk !== true && !(await customConfirm('Blank the owner details (name, phone, email, address…) on every registry card your workshop created? The vehicle details stay.', { title: 'Remove owner details', okLabel: 'Remove', danger: true }))) return;
+    const m = g('g4-msg'); if (m) m.textContent = 'Working…';
+    const me = wsUid(), mine = (D.settings && D.settings.workshop_name) || (userProfile && userProfile.workshop_name) || '';
+    const plates = new Set(); (D.customers || []).forEach(c => (c.vehicles || []).forEach(v => { const p = _plateNorm(v.plate); if (p) plates.add(p); }));
+    let n = 0, fail = 0;
+    for (const pn of plates) {
+      try {
+        const ref = fbDb.collection('vehicle_registry').doc(pn), d = await ref.get(); if (!d.exists) continue; const x = d.data() || {};
+        if (x.workshop_uid ? x.workshop_uid !== me : (mine && x.workshop_name !== mine)) continue;      // someone else's card
+        const blank = {}; Object.keys(x).forEach(k => { if (k.indexOf('owner_') === 0) blank[k] = ''; }); blank.updated_at = nowStr();
+        await ref.set(blank, { merge: true }); n++;
+      } catch (e) { fail++; console.warn('[registry clear]', pn, e && e.code); }
+    }
+    const msg = `Removed the owner details from ${n} card${n === 1 ? '' : 's'}${fail ? ` (${fail} could not be changed)` : ''}.`;
+    if (m) m.textContent = msg; showToast(msg, fail ? 'bad' : 'good');
+  };
 })();
 </script>
 <script src="../gp-busy.js"></script>
