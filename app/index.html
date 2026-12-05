@@ -1247,6 +1247,7 @@ input[list]{background:var(--bg2)}
             <option value="Cancelled">Cancelled</option>
           </select>
           <input type="date" id="bkDate" onchange="renderBookings()" />
+          <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--dim);cursor:pointer;user-select:none"><input type="checkbox" id="bkShowHidden" onchange="renderBookings()" style="width:14px;height:14px;cursor:pointer" />Show hidden</label>
           <button class="refresh-btn" onclick="document.getElementById('bkSearch').value='';document.getElementById('bkStatus').value='';document.getElementById('bkDate').value='';renderBookings()">Clear</button>
           <span class="pill"><b id="bkCount">0</b>&nbsp;results</span>
         </div>
@@ -5360,6 +5361,7 @@ async function renderBookings(force = false) {
   const st = document.getElementById('bkStatus').value;
   const dt = document.getElementById('bkDate').value;
   let list = D.bookings.slice();
+  if (!document.getElementById('bkShowHidden')?.checked) list = list.filter(b => !b.hidden_at);
   if (q) list = list.filter(b =>
     (b.plate||'').toLowerCase().includes(q) ||
     (b.cust_name||'').toLowerCase().includes(q) ||
@@ -5408,6 +5410,7 @@ async function renderBookings(force = false) {
                 ? `<button class="mini-btn good" onclick="openCreateJobCardForm('${escapeHtml(b.id)}')" title="Review details, then spin up a job card and notify the assigned mechanic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 11v6M9 14h6"/></svg>Create job card</button>`
                 : '')}
           ${b.cust_email ? `<button class="mini-btn" onclick="emailBookingCustomer('${escapeHtml(b.id)}')" title="Email ${escapeHtml(b.cust_email)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>Email</button>` : ''}
+          ${status !== 'Scheduled' || b.hidden_at ? `<button class="mini-btn" onclick="toggleBookingHidden('${escapeHtml(b.id)}')" title="${b.hidden_at ? 'Bring this appointment back into the working list' : 'Hide this finished appointment from the list (nothing is deleted)'}">${b.hidden_at ? 'Unhide' : 'Hide'}</button>` : ''}
           ${canCancel ? `<button class="mini-btn danger" onclick="cancelBooking('${escapeHtml(b.id)}')" title="Cancel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>Cancel</button>` : ''}
           ${isAdminRole() ? `<button class="mini-btn danger" onclick="deleteBooking('${escapeHtml(b.id)}')" title="Delete permanently"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></button>` : ''}
         </div></td>
@@ -5416,6 +5419,15 @@ async function renderBookings(force = false) {
   </table>`;
 }
 window.renderBookings = renderBookings;
+// Hide / unhide a finished appointment: it leaves the working list and calendar; "Show hidden" brings it back. Nothing is deleted.
+window.toggleBookingHidden = async function(id) {
+  const b = (D.bookings || []).find(x => x.id === id);
+  if (!b) return;
+  b.hidden_at = b.hidden_at ? null : nowStr();
+  try { await wsSave('bookings', D.bookings); } catch (e) { b.hidden_at = b.hidden_at ? null : nowStr(); return showToast('Could not save: ' + (e.message || e), 'bad'); }
+  showToast(b.hidden_at ? 'Appointment hidden — tick "Show hidden" to see it again' : 'Appointment unhidden', 'good');
+  renderBookings(); if (typeof _bkView !== 'undefined' && _bkView === 'calendar') _bkRenderCalendar();
+};
 
 // ────────────────────────────────────────────────────────────────────────
 //  Calendar view for Appointments — 7-day grid starting from the date
@@ -5468,7 +5480,7 @@ function _bkRenderCalendar() {
   // Group appointments by date
   const byDate = {};
   for (const b of (D.bookings || [])) {
-    if ((b.status || 'Scheduled') === 'Cancelled') continue;
+    if ((b.status || 'Scheduled') === 'Cancelled' || b.hidden_at) continue;
     const d = b.date || '';
     if (!d) continue;
     (byDate[d] = byDate[d] || []).push(b);
