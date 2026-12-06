@@ -643,6 +643,7 @@ function _trackRenderStatus(data) {
   </div>`;
   document.getElementById('track-status-card').insertAdjacentHTML('beforeend', _trackExtrasHTML(data));
   if (data.status === 'Ready for Pickup' || data.pickup_open === true) _trackPickup(data);
+  _trackClosed();
   const hist = Array.isArray(data.history) ? data.history.slice().reverse() : [];
   const histHtml = hist.length
     ? hist.map((h, i) => `<div class="track-hist-item ${i === 0 ? 'is-current' : ''}">
@@ -691,6 +692,23 @@ function _trackExtrasHTML(data){
 
 
 // ── Pickup scheduling: when the car is Ready for Pickup and the workshop has it switched on, the customer picks a collection slot ──
+// Holidays / closed days the workshop has set: a notice appears if we are closed today or within the next 7 days.
+async function _trackClosed() {
+  try {
+    const uid = _trackPickedUid; if (!uid) return;
+    const d = await fbDb.collection('public_workshops').doc(uid).get(), list = (d.exists && d.data().closures) || [];
+    const t = new Date(), iso = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+    const today = iso(t), soon = iso(new Date(t.getTime() + 7 * 86400000));
+    const hit = list.filter(c => c.to >= today && c.from <= soon).sort((a, b) => a.from.localeCompare(b.from))[0];
+    if (!hit) return;
+    const card = document.getElementById('tx-pickup') || document.getElementById('track-status-card'); if (!card) return;
+    const fmt = s => new Date(s + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    const open = hit.from <= today, range = hit.to !== hit.from ? fmt(hit.from) + ' to ' + fmt(hit.to) : fmt(hit.from);
+    const n = document.createElement('div'); n.className = 'tx-card'; n.setAttribute('role', 'status');
+    n.innerHTML = '<div class="tx-h">' + (open ? 'We are closed' : 'Closed soon') + '</div><div class="tx-sub">' + _trackEsc((open ? 'The workshop is closed ' : 'The workshop will be closed ') + range + (hit.label ? ' (' + hit.label + ')' : '') + '. Updates here continue, but we may be slower to reply.') + '</div>';
+    (document.getElementById('tx-pickup') || card).before(n);
+  } catch (_) {}
+}
 async function _trackPickup(data) {
   const box = document.getElementById('tx-pickup'); if (!box || !_trackPickedUid) return;
   try {
