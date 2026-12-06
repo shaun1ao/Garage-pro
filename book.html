@@ -301,7 +301,7 @@ function render() {
       ${canPick ? `<div class="days" id="days">${days.map(d => `<button type="button" class="day ${d.date === sel.date ? 'on' : ''} ${d.ok ? '' : 'off'}" data-d="${d.date}" ${d.ok ? '' : 'disabled'}><span>${DAY_LBL[dow(d.date)]}</span><b>${+d.date.slice(8)}</b><span>${new Date(d.date + 'T00:00:00Z').toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' })}</span></button>`).join('')}</div>
         <div style="height:12px"></div>
         ${slots.length ? `<div class="slots">${slots.map(s => `<button type="button" class="slot ${s.left ? '' : 'full'} ${s.left && s.left <= 1 ? 'few' : ''} ${sel.time === s.time ? 'on' : ''}" data-t="${s.time}" ${s.left ? '' : 'disabled'}>${fmt12(s.time)}${s.left && s.left <= 1 ? '<small>last slot</small>' : ''}</button>`).join('')}</div>` : `<div class="empty">No times available on this day.</div>`}`
-        : `<div class="empty">No online slots are open right now. Please call the workshop${W.phone ? ' on ' + esc(W.phone) : ''}.</div>`}
+        : `<div class="empty">${(() => { const h = (W.blocks || []).find(b => b.date === sel.date && b.allDay && b.label); return h ? 'We are closed on this day (' + esc(h.label) + '). Please pick another day. ' : 'No online slots are open right now. '; })()}Please call the workshop${W.phone ? ' on ' + esc(W.phone) : ''}.</div>`}
     </div>
 
     <div class="step"><h2><span class="num">3</span>Your vehicle</h2>
