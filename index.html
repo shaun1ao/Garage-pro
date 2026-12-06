@@ -158,8 +158,9 @@ header.nav.scrolled{background:rgba(12,12,11,.86);backdrop-filter:blur(14px);bor
 .menu-btn svg{width:28px;height:28px}
 
 /* ── AUTH MODAL ── */
-.modal-overlay{position:fixed;inset:0;z-index:200;background:rgba(5,5,4,.75);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;padding:20px}
+.modal-overlay{position:fixed;inset:0;z-index:200;background:rgba(5,5,4,.75);backdrop-filter:blur(8px);display:none;align-items:flex-start;justify-content:center;padding:20px;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .modal-overlay.open{display:flex}
+.modal-overlay>.modal-box{margin:auto}   /* centred when it fits; scrolls from the top when it is taller than the screen */
 .modal-box{background:var(--surf);border:1px solid var(--brd2);border-radius:20px;width:100%;max-width:420px;padding:32px;box-shadow:0 32px 80px -20px rgba(0,0,0,.6);position:relative;animation:modalIn .25s cubic-bezier(.2,.7,.2,1)}
 @keyframes modalIn{from{opacity:0;transform:scale(.94) translateY(10px)}to{opacity:1;transform:none}}
 .modal-close{position:absolute;top:16px;right:16px;background:var(--surf2);border:1px solid var(--brd);width:32px;height:32px;border-radius:8px;cursor:pointer;color:var(--dim);display:grid;place-items:center;transition:color .2s,border-color .2s}
@@ -1907,7 +1908,7 @@ html,body{max-width:100%;overflow-x:hidden}
         <button class="btn btn-primary" onclick="openAuth('win')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 5l7 7-7 7"/></svg>Start free — no credit card required
         </button>
-        <a href="#screens" class="btn btn-ghost">
+        <a href="docs.html#video-setup" class="btn btn-ghost">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14l11-7z"/></svg>Watch how it works
         </a>
       </div>
