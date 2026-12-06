@@ -8085,34 +8085,41 @@ detectCountry().then(() => {
   };
 
   // ═════════ SUPPORT VIEW (read-only, only for workshops that switched access on; every look is logged) ═════════
-  const SP = { grants: [], ws: null, col: '', rows: null, log: [], err: '' };
+  const SP = { grants: [], ws: null, col: '', rows: null, log: [], err: '', name: '' };
   const SP_COLS = [['jobs', 'Job cards'], ['bookings', 'Bookings'], ['customers', 'Customers'], ['invoices', 'Invoices'], ['inventory', 'Stock'], ['parts_requests', 'Parts requests'], ['queue', 'Queue'], ['bays', 'Bays']];
   async function spDraw(reload) {
     mount(); const p = document.getElementById('tab-support'); if (!p) return;
     if (reload) {
       try { const q = await fbDb.collection('support_grants').get(); SP.grants = q.docs.map(d => Object.assign({ uid: d.id }, d.data())).filter(g => g.enabled && g.expires_at && g.expires_at.toMillis && g.expires_at.toMillis() > Date.now()); SP.err = ''; } catch (e) { SP.err = 'Could not load: ' + (e.message || e); }
       try { const q = await fbDb.collection('support_log').orderBy('at', 'desc').limit(30).get(); SP.log = q.docs.map(d => d.data()); } catch (_) {}
+      try { const d = await fbDb.collection('admin_settings').doc('profile').get(); SP.name = d.exists ? String(d.data().display_name || '') : ''; } catch (_) {}
     }
     const nameOf = u => { const c = (manualCustomers || []).find(x => x.uid === u); return c ? (c.garageName || c.name || c.email) : u; };
     const rows = SP.rows;
     p.innerHTML = `<div class="atab-title">Support view</div><div class="atab-sub">Read-only access to a workshop's data, only while the owner has switched it on (Settings → Data &amp; account in their app). It expires by itself, and every collection you open is written to a log the owner can see.</div>
+      <div class="settings-section" style="max-width:680px;margin-bottom:14px"><h4>Name shown to workshops</h4><p style="color:var(--dim);font-size:13px;margin-bottom:8px">Workshops see this in their access log (“<i>Your name</i> viewed Job Cards”) instead of your email address.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="spName" maxlength="60" value="${esc(SP.name)}" placeholder="e.g. Alex from Garage Pro" style="${inp};flex:1;min-width:220px"><button class="form-btn form-btn-save" type="button" onclick="spSaveName()">Save name</button></div></div>
       ${SP.err ? `<div class="empty-state"><p>${esc(SP.err)}</p></div>` : ''}
       ${SP.grants.length ? `<table class="ptable"><thead><tr><th>Workshop</th><th>Access until</th><th></th></tr></thead><tbody>${SP.grants.map(g => `<tr><td>${esc(nameOf(g.uid))}</td><td>${esc(new Date(g.expires_at.toMillis()).toLocaleString())}</td><td><button class="refresh-btn" type="button" onclick="spOpen('${esc(g.uid)}')">View</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty-state"><p>No workshop has switched support access on.</p></div>'}
       ${SP.ws ? `<div style="margin:18px 0 8px;font-weight:700">${esc(nameOf(SP.ws))} <span style="font-weight:500;color:var(--faint);font-size:12.5px">— read-only</span></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${SP_COLS.map(c => chipBtn(SP.col === c[0], `spCol('${c[0]}')`, c[1])).join('')}</div>
       ${rows === null ? '' : rows.length ? `<input id="spQ" type="search" placeholder="Filter…" oninput="spFilter(this.value)" style="${inp};width:100%;margin-bottom:8px"><div id="spRows" style="max-height:60vh;overflow:auto">${rows.map(r => `<details data-s="${esc(JSON.stringify(r).toLowerCase())}" style="border:1px solid var(--brd);border-radius:9px;padding:7px 12px;margin-bottom:6px"><summary style="cursor:pointer;font-size:13px">${esc(spTitle(r))}</summary><pre style="white-space:pre-wrap;font-size:11.5px;color:var(--dim);margin:8px 0 0">${esc(JSON.stringify(r, null, 2))}</pre></details>`).join('')}</div>` : '<div class="empty-state"><p>Nothing in this section.</p></div>'}` : ''}
-      <div style="margin:22px 0 6px;font-weight:700">Recent looks</div>${SP.log.length ? SP.log.map(l => `<div style="font-size:12.5px;color:var(--dim);padding:3px 0;border-top:1px solid var(--brd)">${esc(new Date(l.at).toLocaleString())} — ${esc(l.admin_email || '')} → ${esc(nameOf(l.ws_uid))}: ${esc(l.what)}</div>`).join('') : '<div style="font-size:12.5px;color:var(--faint)">None yet.</div>'}`;
+      <div style="margin:22px 0 6px;font-weight:700">Recent looks</div>${SP.log.length ? SP.log.map(l => `<div style="font-size:12.5px;color:var(--dim);padding:3px 0;border-top:1px solid var(--brd)">${esc(new Date(l.at).toLocaleString())} — ${esc(l.admin_name || 'Garage Pro support')} → ${esc(nameOf(l.ws_uid))}: ${esc(l.what)}</div>`).join('') : '<div style="font-size:12.5px;color:var(--faint)">None yet.</div>'}`;
   }
   const spTitle = r => [r.plate, r.cust_name || r.name, r.number, r.status, r.type, r.desc].filter(Boolean).join(' · ').slice(0, 120) || String(r.id || '(record)');
+  window.spSaveName = async () => {
+    const v = (document.getElementById('spName').value || '').trim().slice(0, 60);
+    try { await fbDb.collection('admin_settings').doc('profile').set({ display_name: v, updated_at: new Date().toISOString() }, { merge: true }); SP.name = v; showToast(v ? 'Saved — workshops will see "' + v + '"' : 'Cleared — workshops will see "Garage Pro support"', 'good'); } catch (e) { showToast('Could not save: ' + (e.message || e), 'bad'); }
+  };
   window.spOpen = uid => { SP.ws = uid; SP.col = ''; SP.rows = null; spDraw(false); };
   window.spFilter = v => { v = String(v || '').toLowerCase(); document.querySelectorAll('#spRows details').forEach(d => { d.style.display = d.dataset.s.includes(v) ? '' : 'none'; }); };
   window.spCol = async col => {
     SP.col = col; SP.rows = null;
     try {
       const label = (SP_COLS.find(c => c[0] === col) || [])[1] || col;
-      await fbDb.collection('support_log').add({ ws_uid: SP.ws, admin_uid: fbAuth.currentUser.uid, admin_email: fbAuth.currentUser.email || '', what: label, at: new Date().toISOString() });   // logged BEFORE the read
+      await fbDb.collection('support_log').add({ ws_uid: SP.ws, admin_uid: fbAuth.currentUser.uid, admin_email: '', admin_name: (SP.name || 'Garage Pro support').slice(0, 60), what: label, at: new Date().toISOString() });   // logged BEFORE the read
       const d = await fbDb.collection('users').doc(SP.ws).collection(col).doc('data').get();
       SP.rows = d.exists ? (d.data().items || []) : [];
-      SP.log.unshift({ ws_uid: SP.ws, admin_email: fbAuth.currentUser.email || '', what: label, at: new Date().toISOString() });
+      SP.log.unshift({ ws_uid: SP.ws, admin_name: SP.name || 'Garage Pro support', what: label, at: new Date().toISOString() });
     } catch (e) { SP.rows = []; showToast('Could not open: ' + (e.message || e) + ' — access may have expired', 'bad'); }
     spDraw(false);
   };
