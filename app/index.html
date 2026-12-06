@@ -20858,7 +20858,7 @@ async function renderWorkload(force = false) {
       const doc = {
         uid: wsUid(), enabled: !!c.enabled, slug: c.slug, name: s.workshop_name || userProfile?.workshop_name || '',
         city: s.city || '', country: ctry().code, address: (s.address || '').split('\n')[0].slice(0, 120), phone: s.phone || '', welcome: (c.welcome || '').slice(0, 300),
-        services: (c.services || []).slice(0, 40), hours: c.hours, breaks: c.breaks || [], blocks: (c.blocks || []).filter(b => b.date >= today).slice(0, 120),
+        services: (c.services || []).slice(0, 40), hours: c.hours, breaks: c.breaks || [], blocks: (c.blocks || []).filter(b => b.date >= today).slice(0, 120).concat(typeof window.gpHolidayBlocks === 'function' ? window.gpHolidayBlocks() : []), closures: typeof window.gpClosures === 'function' ? window.gpClosures() : [],
         loaner: !!(c.enabled && (s.loaners || {}).enabled && (s.loaners || {}).offer_online), self_service: !!(c.enabled && c.selfService), cutoff_h: +c.cutoffH >= 0 ? +c.cutoffH : 24, slotMins: +c.slotMins || 30, capacity: +c.capacity || 1, minNoticeH: +c.minNoticeH >= 0 ? +c.minNoticeH : 2, maxDays: +c.maxDays || 30,
         tz: c.tz || tzNow(), busy: busyMap(c), brand: await window.obBrand(), vehicles: compactVehicleDB(), updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       };
@@ -27144,6 +27144,418 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
   if (typeof _st === 'function') window.switchTab = function (t) { const r = _st.apply(this, arguments); if (t === 'board') setTimeout(() => { try { card(); } catch (e) { console.warn('[web board card]', e); } }, 60); return r; };
   window.__gpWebBoard = { model, publish, card };
 })();
+</script>
+<script>
+// ═════════════════════════════════════════════════════════════════════════════
+//  ADMIN & QoL: owner approvals (PIN + inbox) · merge duplicates · auto-lock · holidays · shortcuts / quick-add · reminders · setup checklist
+// ═════════════════════════════════════════════════════════════════════════════
+(function () {
+  const esc = s => escapeHtml(String(s == null ? '' : s));
+  const g = id => document.getElementById(id);
+  const val = id => (g(id) ? g(id).value : '');
+  const S = () => (D.settings || (D.settings = {}));
+  const me = () => (currentWorker && currentWorker.name) || '';
+  const today = () => todayStr();
+  const SVG = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const inp = 'width:100%;padding:10px 12px;border-radius:9px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:14px';
+  const btn = 'padding:8px 13px;border-radius:9px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);cursor:pointer;font:inherit;font-size:13px';
+  const when = v => { const t = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(String(v)) ? Date.parse(String(v).replace(' ', 'T') + 'Z') : Date.parse(v); return t ? new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''; };
+  const dmy = iso => { try { return new Date(String(iso).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); } catch (_) { return iso || ''; } };
+  const canSeeTab = t => { try { return window.canSee(t); } catch (_) { return false; } };
+  async function saveSettings() { try { await wsSave('settings', [D.settings]); return true; } catch (e) { showToast('Could not save: ' + (e.message || e), 'bad'); return false; } }
+
+  // ───────── tab plumbing ─────────
+  const TABS = [];
+  function addTab(id, label, svg, roles, enabled, draw) {
+    try { roles.forEach(r => { if (DEFAULT_ROLE_PERMS[r] && !DEFAULT_ROLE_PERMS[r].includes(id)) DEFAULT_ROLE_PERMS[r].push(id); }); if (!ALL_TABS.some(t => t.id === id)) ALL_TABS.push({ id, label }); TAB_TITLES[id] = label; } catch (e) { console.warn('[tab perms]', id, e); }
+    const base = window.canSee, can = () => { try { return enabled() && !isChainHQMode() && base(id); } catch (_) { return false; } };
+    window.canSee = function (t) { return t === id ? can() : base.apply(this, arguments); };
+    TABS.push({ id, label, svg, can, draw });
+  }
+  function ensureUi() {
+    TABS.forEach(T => {
+      const nav = document.querySelector(`.snav[data-tab="${T.id}"]`), panel = g('tab-' + T.id);
+      if (!T.can()) { if (nav) nav.remove(); if (panel) panel.remove(); return; }
+      if (!nav) { const after = document.querySelector('.snav[data-tab="jobs"]'); if (after) { const b = document.createElement('button'); b.className = 'snav'; b.dataset.tab = T.id; b.onclick = () => switchTab(T.id); b.innerHTML = SVG(T.svg) + esc(T.label) + `<span id="${T.id}Badge" style="margin-left:auto;display:none;min-width:18px;height:18px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:700;align-items:center;justify-content:center;padding:0 5px"></span>`; after.after(b); } }
+      if (!panel) { const host = g('tab-workload') && g('tab-workload').parentNode; if (host) { const d = document.createElement('div'); d.className = 'tab-panel'; d.id = 'tab-' + T.id; host.appendChild(d); } }
+    });
+  }
+  const setBadge = (id, n) => { const b = g(id + 'Badge'); if (b) { b.textContent = n; b.style.display = n ? 'inline-flex' : 'none'; } };
+  const _rsv = window.renderSidebarVisibility;
+  if (typeof _rsv === 'function') window.renderSidebarVisibility = function () { const r = _rsv.apply(this, arguments); try { ensureUi(); } catch (e) { console.warn('[gp6 ui]', e); } return r; };
+  const _st = window.switchTab;
+  if (typeof _st === 'function') window.switchTab = function (tab) { const r = _st.apply(this, arguments); const T = TABS.find(x => x.id === tab); if (T) T.draw(); return r; };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  1 · OWNER APPROVALS
+  //  A guarded action by anyone who is not the owner needs the owner's PIN right now, or is sent to the owner's inbox (when it can wait).
+  //  D.approvals = [{id, type, label, detail, payload, by, by_role, at, status: pending|approved|declined, decided_by, decided_at}]
+  // ═══════════════════════════════════════════════════════════════════════════
+  const guardOn = () => S().guard_off !== true;
+  const AP = { fails: 0, until: 0, loaded: false };
+  async function ownerPinOk(pin) {
+    const h = await sha256(String(pin));
+    return (D.mechanics || []).some(w => String(w.role || '').toLowerCase() === 'owner' && w.active !== false && w.pin_hash === h);
+  }
+  const ensureAp = () => { if (!Array.isArray(D.approvals)) D.approvals = []; return D.approvals; };
+  const pendingN = () => ensureAp().filter(a => a.status === 'pending').length;
+  async function saveAp() { const a = ensureAp(), cut = Date.now() - 45 * 86400000; D.approvals = a.filter(x => x.status === 'pending' || (Date.parse(String(x.decided_at || x.at).replace(' ', 'T') + 'Z') || 0) > cut).slice(0, 300); await wsSave('approvals', D.approvals); }
+  async function queueReq(type, label, detail, payload) {
+    ensureAp().unshift({ id: uid('ap'), type, label, detail: detail || '', payload: payload || {}, by: me(), by_role: currentRole(), at: nowStr(), status: 'pending' });
+    await saveAp(); audit('approval-requested', label, { type }); refreshAp();
+  }
+  // opts: {type, label, detail, defer:{payload}}  → resolves 'pin' | 'queued' | null
+  function ask(o) {
+    return new Promise(resolve => {
+      const old = g('gp6Ask'); if (old) old.remove();
+      const el = document.createElement('div'); el.id = 'gp6Ask';
+      el.style.cssText = 'position:fixed;inset:0;z-index:100002;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px';
+      el.innerHTML = `<div role="dialog" aria-modal="true" style="background:var(--surf,#fff);color:var(--txt);border:1px solid var(--brd2);border-radius:16px;max-width:420px;width:100%;padding:22px">
+        <h3 style="margin:0 0 6px">Owner approval needed</h3>
+        <div style="font-size:14px;margin-bottom:4px"><b>${esc(o.label)}</b></div><div style="font-size:13px;color:var(--faint);line-height:1.5;margin-bottom:12px">${esc(o.detail || '')}</div>
+        <input id="gp6AskPin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="Owner PIN" style="${inp};letter-spacing:.3em;text-align:center">
+        <div id="gp6AskErr" style="color:var(--red);font-size:12.5px;min-height:18px;margin-top:6px"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" id="gp6AskOk" class="add-btn">Approve with PIN</button>${o.defer ? `<button type="button" id="gp6AskQ" style="${btn}">Send to owner's inbox</button>` : ''}<button type="button" id="gp6AskNo" style="${btn}">Cancel</button></div></div>`;
+      document.body.appendChild(el);
+      const done = r => { el.remove(); resolve(r); };
+      const pin = g('gp6AskPin'); pin.focus();
+      const go = async () => {
+        const err = g('gp6AskErr'); if (Date.now() < AP.until) { err.textContent = 'Too many wrong tries — wait ' + Math.ceil((AP.until - Date.now()) / 1000) + ' seconds.'; return; }
+        if (!pin.value) { err.textContent = 'Enter the owner PIN'; return; }
+        if (await ownerPinOk(pin.value)) { AP.fails = 0; done('pin'); }
+        else { if (++AP.fails >= 5) { AP.until = Date.now() + 30000; AP.fails = 0; } err.textContent = 'Wrong PIN'; pin.value = ''; audit('approval-pin-failed', o.label, { type: o.type }); }
+      };
+      g('gp6AskOk').onclick = go; pin.addEventListener('keydown', e => { if (e.key === 'Enter') go(); if (e.key === 'Escape') done(null); });
+      g('gp6AskNo').onclick = () => done(null);
+      if (o.defer) g('gp6AskQ').onclick = async () => { await queueReq(o.type, o.label, o.detail, o.defer.payload); showToast('Sent to the owner — they will see it in Approvals', 'good'); done('queued'); };
+    });
+  }
+  // true → the caller may go ahead now
+  async function guard(o) {
+    if (!guardOn() || isOwnerRole()) return true;
+    const r = await ask(o);
+    if (r === 'pin') { audit('approval-pin', o.label + ' — approved with the owner PIN', { type: o.type, by: me() }); return true; }
+    return false;
+  }
+  const RAW = {};
+  RAW.deleteInvoice = window.deleteInvoice;
+  if (typeof RAW.deleteInvoice === 'function') window.deleteInvoice = async function (id) {
+    const inv = (D.invoices || []).find(x => x.id === id); if (!inv) return;
+    if (!(await guard({ type: 'delete_invoice', label: 'Delete invoice ' + (inv.number || ''), detail: `${inv.customer && inv.customer.name || ''} · ${inv.vehicle && inv.vehicle.plate || ''}. Requested by ${me()}.`, defer: { payload: { id } } }))) return;
+    return RAW.deleteInvoice.call(this, id);
+  };
+  RAW.saveInvoice = window.saveInvoice;
+  if (typeof RAW.saveInvoice === 'function') window.saveInvoice = async function () {
+    const cur = typeof _editingInvoice !== 'undefined' && _editingInvoice, orig = cur && (D.invoices || []).find(x => x.id === cur.id);
+    if (orig && !orig.is_estimate && (orig.payment_status === 'Paid' || orig.status === 'Paid')) {
+      if (!(await guard({ type: 'edit_paid_invoice', label: 'Change paid invoice ' + (orig.number || ''), detail: 'This invoice is already paid. Changing it needs the owner PIN.' }))) throw new Error('Not saved — the owner PIN is needed to change a paid invoice');
+    }
+    return RAW.saveInvoice.apply(this, arguments);
+  };
+  RAW.saveInventory = window.saveInventory;
+  if (typeof RAW.saveInventory === 'function') window.saveInventory = async function (id) {
+    if (id && guardOn() && !isOwnerRole()) {
+      const it = (D.inventory || []).find(x => x.id === id), nq = Number(val('if-qty')) || 0;
+      if (it && Number(it.qty || 0) !== nq) {
+        const r = await ask({ type: 'stock_qty', label: `Stock count: ${it.name} ${Number(it.qty || 0)} → ${nq}`, detail: `Changing a stock count needs the owner. Requested by ${me()}. Other changes to the item are saved either way.`, defer: { payload: { id, name: it.name, from: Number(it.qty || 0), to: nq } } });
+        if (r === 'pin') audit('approval-pin', `Stock count ${it.name}: ${it.qty} → ${nq} — approved with the owner PIN`, { type: 'stock_qty' });
+        else if (r === 'queued') g('if-qty').value = Number(it.qty || 0);
+        else throw new Error('Not saved — the stock count change needs owner approval');
+      }
+    }
+    return RAW.saveInventory.apply(this, arguments);
+  };
+  RAW.creditNoteOpen = window.creditNoteOpen;
+  if (typeof RAW.creditNoteOpen === 'function') window.creditNoteOpen = async function (invId) {
+    const inv = (D.invoices || []).find(x => x.id === invId);
+    if (!(await guard({ type: 'credit_note', label: 'Credit note / refund on invoice ' + ((inv && inv.number) || ''), detail: 'A credit note reduces what the customer owes or is refunded.', defer: { payload: { id: invId } } }))) return;
+    return RAW.creditNoteOpen.apply(this, arguments);
+  };
+
+  async function decide(id, ok) {
+    if (!isOwnerRole()) return showToast('Only the owner can decide this', 'bad');
+    const a = ensureAp().find(x => x.id === id); if (!a || a.status !== 'pending') return;
+    let note = '';
+    if (ok) {
+      try {
+        if (a.type === 'delete_invoice') { await RAW.deleteInvoice(a.payload.id); if ((D.invoices || []).some(x => x.id === a.payload.id)) return showToast('Not deleted — still pending', 'bad'); }
+        else if (a.type === 'stock_qty') { const it = (D.inventory || []).find(x => x.id === a.payload.id); if (!it) { note = 'item no longer exists'; } else { it.qty = a.payload.to; it.updated_at = nowStr(); await wsSave('inventory', D.inventory); audit('stock-count-approved', `${it.name}: ${a.payload.from} → ${a.payload.to}`, { item_id: it.id }); } }
+        else if (a.type === 'credit_note') { a.status = 'approved'; a.decided_by = me(); a.decided_at = nowStr(); await saveAp(); refreshAp(); return RAW.creditNoteOpen(a.payload.id); }
+      } catch (e) { return showToast('Could not do it: ' + (e.message || e), 'bad'); }
+    }
+    a.status = ok ? 'approved' : 'declined'; a.decided_by = me(); a.decided_at = nowStr(); if (note) a.note = note;
+    await saveAp(); audit('approval-' + a.status, a.label + (note ? ' (' + note + ')' : ''), { type: a.type, requested_by: a.by }); refreshAp();
+    showToast(ok ? 'Approved' : 'Declined', 'good');
+  }
+  window.gp6Decide = decide;
+  addTab('approvals', 'Approvals', '<path d="M9 12l2 2 4-4"/><path d="M21 12c0 5-4 9-9 9s-9-4-9-9 4-9 9-9 9 4 9 9z"/>', ['owner', 'manager'], () => true, () => drawAp());
+  function drawAp() {
+    const p = g('tab-approvals'); if (!p) return; const list = ensureAp(), pend = list.filter(a => a.status === 'pending'), hist = list.filter(a => a.status !== 'pending').slice(0, 25), owner = isOwnerRole();
+    const row = (a, act) => `<div style="border:1px solid var(--brd);border-radius:12px;padding:12px 14px;margin-bottom:8px;display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap"><div style="min-width:240px;flex:1"><div style="font-weight:700">${esc(a.label)}</div><div style="font-size:12.5px;color:var(--faint);margin-top:3px">${esc(a.by || '')}${a.by_role ? ' (' + esc(String(a.by_role).replace(/_/g, ' ')) + ')' : ''} · ${esc(when(a.at))}${a.status !== 'pending' ? ` · <b>${a.status}</b> by ${esc(a.decided_by || '')} ${esc(when(a.decided_at))}${a.note ? ' — ' + esc(a.note) : ''}` : ''}</div></div>${act ? `<div style="display:flex;gap:6px;align-items:flex-start"><button class="add-btn" type="button" onclick="gp6Decide('${esc(a.id)}',true)">Approve</button><button type="button" style="${btn}" onclick="gp6Decide('${esc(a.id)}',false)">Decline</button></div>` : ''}</div>`;
+    p.innerHTML = `<h2 style="margin:0 0 4px">Approvals</h2><div style="color:var(--faint);font-size:13px;margin-bottom:14px;max-width:640px">Things your team asked the owner to approve: deleting an invoice, changing a stock count, issuing a credit note. Changing a <i>paid</i> invoice needs the owner PIN on the spot and is not queued.${owner ? '' : ' Only the owner can approve or decline.'}</div>
+      <div style="font-weight:700;margin-bottom:6px">Waiting (${pend.length})</div>${pend.map(a => row(a, owner)).join('') || '<div style="color:var(--faint);font-size:13px;margin-bottom:12px">Nothing waiting.</div>'}
+      <div style="font-weight:700;margin:16px 0 6px">Recently decided</div>${hist.map(a => row(a, false)).join('') || '<div style="color:var(--faint);font-size:13px">None yet.</div>'}`;
+  }
+  function refreshAp() { setBadge('approvals', pendingN()); if (typeof currentTab !== 'undefined' && currentTab === 'approvals') drawAp(); drawDash(); }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  2 · MERGE DUPLICATE CUSTOMERS / CARS
+  // ═══════════════════════════════════════════════════════════════════════════
+  const digits = p => String(p || '').replace(/\D/g, '');
+  const phKey = p => { const d = digits(p); return d.length >= 7 ? d.slice(-9) : ''; };
+  const plKey = p => { try { return _plateNorm(p); } catch (_) { return String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); } };
+  const nmKey = n => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const pairKey = ids => ids.slice().sort().join('|');
+  function dupGroups() {
+    const cs = D.customers || [], par = cs.map((_, i) => i), why = cs.map(() => new Set());
+    const find = i => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+    const idx = {};
+    cs.forEach((c, i) => {
+      const keys = [];
+      [c.phone, c.phone2].forEach(p => { const k = phKey(p); if (k) keys.push(['p:' + k, 'same phone number']); });
+      (c.vehicles || []).forEach(v => { const k = plKey(v.plate); if (k) keys.push(['v:' + k, 'same car (plate)']); });
+      const n = nmKey(c.name); if (n.length >= 4) keys.push(['n:' + n, 'same name']);
+      keys.forEach(([k, r]) => { if (idx[k] !== undefined) { const a = find(idx[k]), b = find(i); why[i].add(r); why[idx[k]].add(r); if (a !== b) par[b] = a; } else idx[k] = i; });
+    });
+    const grp = {}; cs.forEach((c, i) => { (grp[find(i)] = grp[find(i)] || []).push(i); });
+    const ign = new Set(S().dup_ignore || []);
+    return Object.values(grp).filter(m => m.length > 1).map(m => ({ members: m.map(i => cs[i]), reasons: [...new Set(m.flatMap(i => [...why[i]]))] })).filter(gr => !ign.has(pairKey(gr.members.map(c => c.id))));
+  }
+  const selfDups = () => (D.customers || []).filter(c => { const seen = new Set(); return (c.vehicles || []).some(v => { const k = plKey(v.plate); if (!k) return false; if (seen.has(k)) return true; seen.add(k); return false; }); });
+  const usage = c => { const n = nmKey(c.name), pl = new Set((c.vehicles || []).map(v => plKey(v.plate)).filter(Boolean)); return { jobs: (D.jobs || []).filter(j => nmKey(j.cust_name) === n || pl.has(plKey(j.plate))).length, inv: (D.invoices || []).filter(i => nmKey(i.customer && i.customer.name) === n).length, bk: (D.bookings || []).filter(b => nmKey(b.cust_name) === n).length }; };
+  const blank = v => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
+  function mergeVehicles(list, remap) {
+    const out = [];
+    (list || []).forEach(v => { const k = plKey(v.plate), hit = k && out.find(x => plKey(x.plate) === k); if (hit) { Object.keys(v).forEach(f => { if (blank(hit[f]) && !blank(v[f])) hit[f] = v[f]; }); if (v.id && hit.id && v.id !== hit.id) remap[v.id] = hit.id; } else out.push(Object.assign({}, v)); });
+    return out;
+  }
+  async function mergeCustomers(keepId, dropIds) {
+    const A = (D.customers || []).find(c => c.id === keepId), drops = dropIds.map(i => (D.customers || []).find(c => c.id === i)).filter(Boolean); if (!A || !drops.length) return;
+    const snap = JSON.stringify({ c: D.customers, b: D.bookings, j: D.jobs, i: D.invoices }), remap = {}, names = new Set(drops.map(d => nmKey(d.name)));
+    drops.forEach(B => {
+      Object.keys(B).forEach(f => { if (['id', 'vehicles', 'notes', 'created_at'].includes(f)) return; if (blank(A[f]) && !blank(B[f])) A[f] = B[f]; });
+      if (B.notes && !String(A.notes || '').includes(B.notes)) A.notes = [A.notes, B.notes].filter(Boolean).join('\n');
+      A.vehicles = (A.vehicles || []).concat(B.vehicles || []);
+    });
+    A.vehicles = mergeVehicles(A.vehicles, remap); A.updated_at = nowStr();
+    const dropSet = new Set(dropIds), fixVeh = o => { if (o && o.vehicle_id && remap[o.vehicle_id]) o.vehicle_id = remap[o.vehicle_id]; if (o && dropSet.has(o.customer_id)) o.customer_id = keepId; };
+    let nb = 0, nj = 0, ni = 0;
+    (D.bookings || []).forEach(b => { fixVeh(b); if (names.has(nmKey(b.cust_name)) && nmKey(b.cust_name) !== nmKey(A.name)) { b.cust_name = A.name; nb++; } if (names.has(nmKey(b.cust_name)) || nmKey(b.cust_name) === nmKey(A.name)) { if (!b.cust_phone && A.phone) b.cust_phone = A.phone; if (!b.cust_email && A.email) b.cust_email = A.email; } });
+    (D.jobs || []).forEach(j => { fixVeh(j); if (names.has(nmKey(j.cust_name)) && nmKey(j.cust_name) !== nmKey(A.name)) { j.cust_name = A.name; nj++; } });
+    (D.invoices || []).forEach(inv => { fixVeh(inv); const c = inv.customer; if (c && names.has(nmKey(c.name)) && nmKey(c.name) !== nmKey(A.name)) { c.name = A.name; if (!c.phone) c.phone = A.phone || ''; if (!c.email) c.email = A.email || ''; ni++; } });
+    D.customers = D.customers.filter(c => !dropSet.has(c.id));
+    await Promise.all([wsSave('customers', D.customers), wsSave('bookings', D.bookings), wsSave('jobs', D.jobs), wsSave('invoices', D.invoices)]);
+    try { _registrySyncCustomer(A); } catch (_) {}
+    audit('customer-merge', `${drops.map(d => d.name).join(', ')} → ${A.name} (${nb} bookings, ${nj} jobs, ${ni} invoices re-pointed)`, { keep: keepId, merged: dropIds });
+    _showUndoToast(`Merged into ${A.name}`, async () => { const s = JSON.parse(snap); D.customers = s.c; D.bookings = s.b; D.jobs = s.j; D.invoices = s.i; await Promise.all([wsSave('customers', D.customers), wsSave('bookings', D.bookings), wsSave('jobs', D.jobs), wsSave('invoices', D.invoices)]); audit('undo-customer-merge', A.name, {}); await renderCustomers(true); });
+    await renderCustomers(true);
+  }
+  window.gpDupOpen = function () {
+    if (!isAdminRole() && !isServiceAdvisorRole()) return showToast('Only the owner, manager or service advisor can merge customers', 'bad');
+    const gr = dupGroups(), sd = selfDups();
+    window._gpDup = gr;
+    _openSubModal({ title: 'Duplicate customers & cars', bodyHtml: `<div style="font-size:13px;color:var(--faint);line-height:1.5;margin-bottom:12px">Customers who share a phone number, a car plate or the same name. Pick the record to <b>keep</b>, then Merge: cars, jobs, bookings and invoices move to it. You can undo straight after. If they are different people (a family sharing a phone), press <b>Not the same</b>.</div>
+      ${sd.length ? `<div style="border:1px solid var(--brd);border-radius:12px;padding:12px 14px;margin-bottom:10px"><b>Same car listed twice on one customer</b> (${sd.length})<div style="font-size:12.5px;color:var(--faint);margin:3px 0 8px">${sd.map(c => esc(c.name)).join(', ')}</div><button type="button" style="${btn}" onclick="gpDupSelf()">Clean up duplicate cars</button></div>` : ''}
+      ${gr.map((x, k) => `<div style="border:1px solid var(--brd);border-radius:12px;padding:12px 14px;margin-bottom:10px"><div style="font-size:12px;color:var(--acc2);font-weight:700;margin-bottom:6px">${esc(x.reasons.join(' · '))}</div>
+        ${x.members.map((c, i) => { const u = usage(c); return `<label style="display:flex;gap:9px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--brd);cursor:pointer"><input type="radio" name="dg${k}" value="${esc(c.id)}" ${i === 0 ? 'checked' : ''} style="margin-top:3px"><span style="font-size:13px"><b>${esc(c.name)}</b>${c.phone ? ' · ' + esc(c.phone) : ''}${c.email ? ' · ' + esc(c.email) : ''}<br><span style="color:var(--faint)">${(c.vehicles || []).map(v => esc(v.plate)).join(', ') || 'no cars'} · ${u.jobs} jobs · ${u.inv} invoices · ${u.bk} bookings</span></span></label>`; }).join('')}
+        <div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="add-btn" onclick="gpDupMerge(${k})">Merge into the selected one</button><button type="button" style="${btn}" onclick="gpDupIgnore(${k})">Not the same</button></div></div>`).join('') || (sd.length ? '' : '<div style="padding:18px 0;color:var(--faint);text-align:center">No duplicates found. 🎉</div>')}`, footHtml: '<div style="flex:1"></div><button class="fbtn fbtn-save" onclick="closeSubModal()">Close</button>' });
+  };
+  window.gpDupMerge = async k => {
+    const x = (window._gpDup || [])[k]; if (!x) return; const keep = (document.querySelector(`input[name="dg${k}"]:checked`) || {}).value; if (!keep) return;
+    const drops = x.members.filter(c => c.id !== keep).map(c => c.id), A = x.members.find(c => c.id === keep);
+    if (!(await customConfirm(`Merge ${drops.length + 1} records into "${A.name}"? Everything moves to that record and the others are removed.`, { title: 'Merge customers', okLabel: 'Merge', danger: false }))) return;
+    try { await mergeCustomers(keep, drops); } catch (e) { return showToast('Merge failed: ' + (e.message || e), 'bad'); }
+    showToast('Merged', 'good'); gpDupOpen();
+  };
+  window.gpDupIgnore = async k => { const x = (window._gpDup || [])[k]; if (!x) return; (S().dup_ignore = S().dup_ignore || []).push(pairKey(x.members.map(c => c.id))); await saveSettings(); gpDupOpen(); };
+  window.gpDupSelf = async () => {
+    const snap = JSON.stringify({ c: D.customers, b: D.bookings, j: D.jobs }), remap = {};
+    selfDups().forEach(c => { c.vehicles = mergeVehicles(c.vehicles, remap); c.updated_at = nowStr(); });
+    (D.bookings || []).concat(D.jobs || []).forEach(o => { if (o.vehicle_id && remap[o.vehicle_id]) o.vehicle_id = remap[o.vehicle_id]; });
+    await Promise.all([wsSave('customers', D.customers), wsSave('bookings', D.bookings), wsSave('jobs', D.jobs)]); audit('vehicle-dedupe', 'Duplicate cars merged', {});
+    _showUndoToast('Duplicate cars merged', async () => { const s = JSON.parse(snap); D.customers = s.c; D.bookings = s.b; D.jobs = s.j; await Promise.all([wsSave('customers', D.customers), wsSave('bookings', D.bookings), wsSave('jobs', D.jobs)]); await renderCustomers(true); });
+    await renderCustomers(true); gpDupOpen();
+  };
+  function mountDupBtn() { const h = document.querySelector('#tab-customers .page-head > div:last-child'); if (h && !g('gpDupBtn')) { const b = document.createElement('button'); b.id = 'gpDupBtn'; b.type = 'button'; b.className = 'refresh-btn'; b.textContent = 'Find duplicates'; b.onclick = gpDupOpen; h.insertBefore(b, h.firstChild); } }
+  const _rc = window.renderCustomers;
+  if (typeof _rc === 'function') window.renderCustomers = async function () { const r = await _rc.apply(this, arguments); try { mountDupBtn(); } catch (_) {} return r; };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  3 · AUTO-LOCK (settings.autolock_min; 0 = off)
+  // ═══════════════════════════════════════════════════════════════════════════
+  let lastAct = Date.now();
+  ['pointerdown', 'keydown', 'touchstart', 'wheel', 'mousemove'].forEach(ev => addEventListener(ev, () => { lastAct = Date.now(); }, { passive: true, capture: true }));
+  function checkLock() {
+    const m = Number(S().autolock_min) || 0;
+    if (!m || !currentWorker || g('gpBoard') || Date.now() - lastAct < m * 60000) return;
+    try { closeModal(); } catch (_) {} try { closeSubModal(); } catch (_) {}
+    const ask = g('gp6Ask'); if (ask) ask.remove();
+    switchWorker(); lastAct = Date.now();
+    setTimeout(() => { const e = g('pinErr'); if (e) e.textContent = `Locked after ${m} minute${m === 1 ? '' : 's'} without activity. Sign in again.`; }, 50);
+  }
+  setInterval(checkLock, 15000); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkLock(); });
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  4 · HOLIDAYS / CLOSED DAYS  → online booking page + Track Repair page
+  // ═══════════════════════════════════════════════════════════════════════════
+  const hols = () => (S().holidays || []).filter(h => h && h.from);
+  window.gpClosures = () => { const t = today(); return hols().filter(h => (h.to || h.from) >= t).map(h => ({ from: h.from, to: h.to || h.from, label: String(h.label || '').slice(0, 80) })).sort((a, b) => a.from.localeCompare(b.from)).slice(0, 40); };
+  window.gpHolidayBlocks = () => { const out = [], t = today(), cap = Date.parse(t + 'T00:00:00Z') + 200 * 86400000; gpClosures().forEach(h => { for (let d = Math.max(Date.parse(h.from + 'T00:00:00Z'), Date.parse(t + 'T00:00:00Z')); d <= Math.min(Date.parse(h.to + 'T00:00:00Z'), cap) && out.length < 220; d += 86400000) out.push({ date: new Date(d).toISOString().slice(0, 10), allDay: true, label: h.label }); }); return out; };
+  async function publishHolidays() {
+    try { await fbDb.collection('public_workshops').doc(wsUid()).set({ closures: gpClosures() }, { merge: true }); } catch (e) { console.warn('[closures]', e && e.code); }
+    try { if (typeof window.obPublish === 'function') await window.obPublish(); } catch (_) {}
+  }
+  window.gpHolAdd = async () => {
+    const from = val('hlFrom'), to = val('hlTo') || from, label = val('hlLabel').trim();
+    if (!from) return showToast('Pick the first closed day', 'bad'); if (to < from) return showToast('The last day is before the first', 'bad');
+    (S().holidays = S().holidays || []).push({ id: uid('hl'), from, to, label }); S().holidays.sort((a, b) => a.from.localeCompare(b.from));
+    if (await saveSettings()) { await publishHolidays(); showToast('Closed days saved — the booking and tracking pages show them', 'good'); drawSettingsCards(); }
+  };
+  window.gpHolDel = async id => { S().holidays = (S().holidays || []).filter(h => h.id !== id); if (await saveSettings()) { await publishHolidays(); drawSettingsCards(); } };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  5 · SETTINGS CARDS (security + closed days)
+  // ═══════════════════════════════════════════════════════════════════════════
+  function drawSettingsCards() {
+    const sec = g('gp6SecHost'), hol = g('gp6HolHost'), owner = isOwnerRole();
+    if (sec) sec.innerHTML = `<div class="card" style="padding:18px"><h3 style="margin:0 0 6px">Security on shared screens</h3>
+      <div style="color:var(--faint);font-size:13px;line-height:1.55;margin-bottom:12px;max-width:640px">The app can return to the sign-in screen when nobody has touched it for a while, and can ask for your PIN before risky actions.</div>
+      <div class="f-grp" style="max-width:320px"><label>Lock after no activity for</label><select id="alMin" ${owner ? '' : 'disabled'} onchange="gp6SaveSec()">${[[0, 'Never'], [2, '2 minutes'], [5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes'], [30, '30 minutes']].map(([v, l]) => `<option value="${v}" ${(Number(S().autolock_min) || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <label style="display:flex;gap:9px;align-items:flex-start;font-size:13.5px;margin-top:10px;max-width:640px"><input type="checkbox" id="gdOn" ${guardOn() ? 'checked' : ''} ${owner ? '' : 'disabled'} onchange="gp6SaveSec()" style="width:17px;height:17px;margin-top:2px"><span>Ask for the <b>owner PIN</b> before: deleting an invoice, changing a paid invoice, changing a stock count, or issuing a credit note. Staff can also send the request to your <b>Approvals</b> inbox. Every approval is written to the audit log.</span></label>${owner ? '' : '<div style="font-size:12px;color:var(--faint);margin-top:8px">Only the owner can change these.</div>'}</div>`;
+    if (hol) hol.innerHTML = `<div class="card" style="padding:18px"><h3 style="margin:0 0 6px">Holidays &amp; closed days</h3>
+      <div style="color:var(--faint);font-size:13px;line-height:1.55;margin-bottom:12px;max-width:640px">Days you are shut. Online booking will not offer them, and the Track Repair page tells customers you are closed.</div>
+      ${hols().length ? hols().map(h => `<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--brd);font-size:13.5px"><span><b>${esc(h.label || 'Closed')}</b> · ${esc(dmy(h.from))}${h.to && h.to !== h.from ? ' → ' + esc(dmy(h.to)) : ''}${(h.to || h.from) < today() ? ' <span style="color:var(--faint)">(past)</span>' : ''}</span><button type="button" style="${btn}" onclick="gpHolDel('${esc(h.id)}')">Remove</button></div>`).join('') : '<div style="font-size:13px;color:var(--faint);margin-bottom:8px">No closed days added.</div>'}
+      <div style="display:grid;grid-template-columns:1fr 1fr 1.4fr auto;gap:8px;margin-top:12px;align-items:end"><label style="font-size:12px;color:var(--faint)">From<input id="hlFrom" type="date" min="${today()}" style="${inp}"></label><label style="font-size:12px;color:var(--faint)">To (optional)<input id="hlTo" type="date" min="${today()}" style="${inp}"></label><label style="font-size:12px;color:var(--faint)">Reason<input id="hlLabel" maxlength="60" placeholder="e.g. Eid holiday" style="${inp}"></label><button type="button" class="add-btn" onclick="gpHolAdd()">Add</button></div></div>`;
+  }
+  window.gp6SaveSec = async () => { if (!isOwnerRole()) return; S().autolock_min = Number(val('alMin')) || 0; S().guard_off = !g('gdOn').checked; if (await saveSettings()) showToast('Saved', 'good'); };
+  const _rs = window.renderSettings;
+  if (typeof _rs === 'function') window.renderSettings = async function () {
+    const r = await _rs.apply(this, arguments);
+    try { const body = g('settingsBody'); const grid = body && body.firstElementChild;
+      if (grid && grid.id !== 'setNav' && !g('gp6SecHost')) { [['gp6SecHost', 'team'], ['gp6HolHost', 'manage']].forEach(([id, cat]) => { const h = document.createElement('div'); h.id = id; h.dataset.cat = cat; grid.appendChild(h); }); drawSettingsCards(); } } catch (e) { console.warn('[gp6 settings]', e); }
+    return r;
+  };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  6 · REMINDERS TO SELF  (D.memos = [{id, text, due, link:{type,id,label}, done, by, created_at, done_at}])
+  // ═══════════════════════════════════════════════════════════════════════════
+  const memos = () => (Array.isArray(D.memos) ? D.memos : (D.memos = []));
+  const dueN = () => memos().filter(m => !m.done && m.due <= today()).length;
+  async function saveMemos() { D.memos = memos().filter(m => !m.done || Date.now() - (Date.parse(String(m.done_at || '').replace(' ', 'T') + 'Z') || 0) < 14 * 86400000).slice(0, 400); await wsSave('memos', D.memos); setBadge('memos', dueN()); drawDash(); if (typeof currentTab !== 'undefined' && currentTab === 'memos') drawMemos(); }
+  window.gpMemoNew = function (pre) {
+    pre = pre || {}; const jobs = (D.jobs || []).filter(j => !j.hidden_at && !['Delivered', 'Cancelled'].includes(j.status || '')).slice(0, 150), cus = (D.customers || []).slice(0, 400);
+    const lab = { job: j => `${j.plate || ''} · ${j.cust_name || ''}`, customer: c => `${c.name}${c.phone ? ' · ' + c.phone : ''}` };
+    openModal({ title: 'New reminder', saveLabel: 'Save reminder', body: `<div class="f-grp"><label>Remind me to… <span class="req">*</span></label><input id="mmText" maxlength="160" placeholder="e.g. Call back about the brake quote"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="f-grp"><label>On</label><input id="mmDue" type="date" value="${esc(pre.due || today())}"></div><div class="f-grp"><label>About (optional)</label><select id="mmType" onchange="gp6MemoType()"><option value="">Nothing in particular</option><option value="job" ${pre.job ? 'selected' : ''}>A job card</option><option value="customer">A customer</option></select></div></div>
+      <div class="f-grp" id="mmRefWrap" style="display:${pre.job ? '' : 'none'}"><label>Which one</label><input id="mmRef" list="mmL" placeholder="Start typing…" value="${pre.job ? esc(lab.job(pre.job)) : ''}" autocomplete="off"><datalist id="mmL"></datalist></div><div class="f-err"></div>`,
+      onSave: async () => {
+        const text = val('mmText').trim(), due = val('mmDue') || today(), type = val('mmType'), ref = val('mmRef').trim(); if (!text) throw new Error('Write what to remember');
+        let link = null; if (type === 'job') { const j = jobs.find(x => lab.job(x) === ref) || (pre.job && pre.job); if (!j) throw new Error('Pick the job from the list'); link = { type: 'job', id: j.id, label: lab.job(j) }; }
+        else if (type === 'customer') { const c = cus.find(x => lab.customer(x) === ref); if (!c) throw new Error('Pick the customer from the list'); link = { type: 'customer', id: c.id, label: c.name }; }
+        memos().unshift({ id: uid('mm'), text, due, link, done: false, by: me(), created_at: nowStr() }); await saveMemos(); closeModal(); showToast('Reminder saved', 'good');
+      } });
+    window._mmData = { jobs, cus, lab }; setTimeout(gp6MemoType, 0);
+  };
+  window.gp6MemoType = () => { const t = val('mmType'), w = g('mmRefWrap'), d = g('mmL'); if (!w || !d) return; w.style.display = t ? '' : 'none'; const M = window._mmData; d.innerHTML = (t === 'job' ? M.jobs.map(M.lab.job) : t === 'customer' ? M.cus.map(M.lab.customer) : []).map(v => `<option value="${esc(v)}">`).join(''); };
+  window.gpMemoDone = async (id, on) => { const m = memos().find(x => x.id === id); if (!m) return; m.done = on !== false; m.done_at = m.done ? nowStr() : ''; await saveMemos(); };
+  window.gpMemoSnooze = async id => { const m = memos().find(x => x.id === id); if (!m) return; const d = new Date(today() + 'T12:00:00'); d.setDate(d.getDate() + 1); m.due = d.toISOString().slice(0, 10); await saveMemos(); };
+  window.gpMemoDel = async id => { D.memos = memos().filter(x => x.id !== id); await saveMemos(); };
+  window.gpMemoOpen = id => { const m = memos().find(x => x.id === id); if (!m || !m.link) return; if (m.link.type === 'job') { switchTab('jobs'); setTimeout(() => openJobForm(m.link.id), 250); } else { switchTab('customers'); setTimeout(() => openCustomerForm(m.link.id), 250); } };
+  const memoRow = m => { const late = !m.done && m.due < today(), now = !m.done && m.due === today(); return `<div style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--brd)"><input type="checkbox" ${m.done ? 'checked' : ''} onchange="gpMemoDone('${esc(m.id)}',this.checked)" style="width:17px;height:17px;margin-top:2px"><div style="flex:1;min-width:0;${m.done ? 'opacity:.55;text-decoration:line-through' : ''}"><div style="font-size:13.5px">${esc(m.text)}</div><div style="font-size:12px;color:var(--faint)"><span style="color:${late ? 'var(--red)' : now ? 'var(--acc2)' : 'var(--faint)'};font-weight:${late || now ? 700 : 400}">${late ? 'Overdue · ' : now ? 'Today · ' : ''}${esc(dmy(m.due))}</span>${m.link ? ` · <a href="#" onclick="gpMemoOpen('${esc(m.id)}');return false" style="color:var(--acc2)">${esc(m.link.label)}</a>` : ''}${m.by ? ' · ' + esc(m.by) : ''}</div></div>${m.done ? '' : `<button type="button" style="${btn};padding:4px 9px" title="Tomorrow" onclick="gpMemoSnooze('${esc(m.id)}')">+1d</button>`}<button type="button" style="${btn};padding:4px 9px" title="Delete" onclick="gpMemoDel('${esc(m.id)}')">✕</button></div>`; };
+  const MM = { f: 'open' };
+  addTab('memos', 'Reminders', '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3 2 6M22 6l-3-3"/>', Object.keys(DEFAULT_ROLE_PERMS), () => true, () => drawMemos());
+  function drawMemos() {
+    const p = g('tab-memos'); if (!p) return; const all = memos(), list = all.filter(m => MM.f === 'open' ? !m.done : MM.f === 'done' ? m.done : true).sort((a, b) => a.due.localeCompare(b.due));
+    p.innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px"><div><h2 style="margin:0">Reminders</h2><div style="color:var(--faint);font-size:13px;margin-top:3px">Small to-dos for you and the team, optionally tied to a job or customer. They show on the dashboard when due.</div></div><button class="add-btn" type="button" onclick="gpMemoNew()">+ New reminder</button></div>
+      <div style="display:flex;gap:8px;margin-bottom:8px">${[['open', 'Open'], ['done', 'Done'], ['all', 'All']].map(([k, l]) => `<button type="button" style="${btn};${MM.f === k ? 'border-color:var(--acc);color:var(--acc2)' : ''}" onclick="MM6('${k}')">${l}</button>`).join('')}</div>${list.map(memoRow).join('') || '<div class="empty-state"><p>Nothing here.</p></div>'}`;
+  }
+  window.MM6 = f => { MM.f = f; drawMemos(); };
+  setBadge('memos', 0);
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  7 · DASHBOARD CARDS: approvals waiting, reminders due, setup checklist
+  // ═══════════════════════════════════════════════════════════════════════════
+  const SETUP = () => {
+    const ob = S().online_booking || {}, skip = new Set(S().setup_skip || []);
+    return [
+      ['logo', 'Add your logo', !!S().logo, 'profile'], ['details', 'Fill in your phone number and address', !!(S().phone && S().address), 'profile'],
+      ['tax', 'Enter your tax / GST / VAT number', !!S().gstin, 'profile', true], ['team', 'Add a team member', (D.mechanics || []).filter(w => w.active !== false).length > 1, 'team', true],
+      ['part', 'Add your first part to stock', (D.inventory || []).length > 0, 'inventory'], ['customer', 'Add your first customer', (D.customers || []).length > 0, 'customers'],
+      ['booking', 'Turn on your online booking page', !!(ob.enabled && ob.slug), 'manage', true], ['job', 'Create your first job card', (D.jobs || []).length > 0, 'jobs']
+    ].map(([id, label, done, where, optional]) => ({ id, label, where, optional, done: done || skip.has(id) }));
+  };
+  window.gp6SetupGo = where => { if (where === 'inventory' || where === 'customers' || where === 'jobs') switchTab(where); else { switchTab('settings'); setTimeout(() => { try { if (typeof window.gpSetCat === 'function') window.gpSetCat(where); } catch (_) {} }, 400); } };
+  window.gp6SetupSkip = async id => { (S().setup_skip = S().setup_skip || []).push(id); await saveSettings(); drawDash(); };
+  window.gp6SetupHide = async () => { S().setup_hidden = true; await saveSettings(); drawDash(); };
+  function drawDash() {
+    const p = g('tab-dashboard'); if (!p) return; let h = g('gp6Dash');
+    if (!h) { const ph = p.querySelector('.page-head'); if (!ph) return; h = document.createElement('div'); h.id = 'gp6Dash'; ph.after(h); }
+    if (!currentWorker) { h.innerHTML = ''; return; }
+    const card = (t, inner, col) => `<div style="border:1px solid ${col || 'var(--brd)'};border-radius:14px;padding:14px 16px;background:var(--bg2);margin-bottom:12px"><div style="font-weight:700;margin-bottom:6px">${t}</div>${inner}</div>`;
+    let out = '';
+    if (isOwnerRole() && pendingN()) out += card(`Waiting for your approval (${pendingN()})`, ensureAp().filter(a => a.status === 'pending').slice(0, 4).map(a => `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:5px 0;border-top:1px solid var(--brd);font-size:13px"><span>${esc(a.label)} <span style="color:var(--faint)">· ${esc(a.by)}</span></span><span style="display:flex;gap:6px"><button class="add-btn" style="padding:5px 10px" type="button" onclick="gp6Decide('${esc(a.id)}',true)">Approve</button><button type="button" style="${btn};padding:5px 10px" onclick="gp6Decide('${esc(a.id)}',false)">Decline</button></span></div>`).join('') + (pendingN() > 4 ? `<a href="#" onclick="switchTab('approvals');return false" style="font-size:12.5px;color:var(--acc2)">See all</a>` : ''), 'var(--acc)');
+    const due = memos().filter(m => !m.done && m.due <= today()).sort((a, b) => a.due.localeCompare(b.due));
+    if (due.length) out += card(`Reminders due (${due.length})`, due.slice(0, 5).map(memoRow).join('') + `<div style="margin-top:6px"><a href="#" onclick="switchTab('memos');return false" style="font-size:12.5px;color:var(--acc2)">All reminders</a> · <a href="#" onclick="gpMemoNew();return false" style="font-size:12.5px;color:var(--acc2)">+ New</a></div>`);
+    if ((isOwnerRole() || currentRole() === 'manager') && S().setup_hidden !== true) {
+      const items = SETUP(), done = items.filter(i => i.done).length;
+      if (done < items.length) out += card(`Get your workshop set up · ${done}/${items.length}`, `<div style="height:7px;border-radius:4px;background:var(--brd);overflow:hidden;margin-bottom:8px"><div style="height:100%;width:${Math.round(done / items.length * 100)}%;background:var(--teal)"></div></div>${items.map(i => `<div style="display:flex;gap:9px;align-items:center;padding:4px 0;font-size:13.5px"><span style="width:18px;text-align:center;color:${i.done ? 'var(--teal)' : 'var(--faint)'}">${i.done ? '✓' : '○'}</span><span style="flex:1;${i.done ? 'color:var(--faint);text-decoration:line-through' : ''}">${esc(i.label)}</span>${i.done ? '' : `<button type="button" style="${btn};padding:3px 10px" onclick="gp6SetupGo('${i.where}')">Do it</button>${i.optional ? `<button type="button" style="${btn};padding:3px 10px" onclick="gp6SetupSkip('${i.id}')" title="Not needed for my workshop">Skip</button>` : ''}`}</div>`).join('')}<div style="margin-top:8px"><a href="#" onclick="gp6SetupHide();return false" style="font-size:12px;color:var(--faint)">Hide this checklist</a></div>`);
+    }
+    h.innerHTML = out;
+  }
+  const _rd = window.renderDashboard;
+  if (typeof _rd === 'function') window.renderDashboard = async function () { const r = await _rd.apply(this, arguments); try { drawDash(); } catch (e) { console.warn('[gp6 dash]', e); } return r; };
+
+  // job-card button: "Remind me about this job"
+  const _oj = window.openJobForm;
+  if (typeof _oj === 'function') window.openJobForm = function (id) {
+    const r = _oj.apply(this, arguments);
+    setTimeout(() => { try { const j = (D.jobs || []).find(x => x.id === id), host = g('gp5Job') || g('gpModalBody'); if (!j || !host || g('gp6Rem')) return; const b = document.createElement('button'); b.type = 'button'; b.id = 'gp6Rem'; b.className = 'mini-btn'; b.style.margin = '0 0 10px 0'; b.textContent = '⏰ Remind me about this job'; b.onclick = () => { closeModal(); setTimeout(() => gpMemoNew({ job: j }), 250); }; const first = host.querySelector('div'); if (g('gp5Job')) g('gp5Job').firstElementChild.appendChild(b); else host.prepend(b); } catch (_) {} }, 600);
+    return r;
+  };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  8 · QUICK-ADD BUTTON + KEYBOARD SHORTCUTS
+  // ═══════════════════════════════════════════════════════════════════════════
+  const ITEMS = () => [
+    ['n', 'New walk-in / job', () => typeof openWalkin === 'function' && isServiceAdvisorRole() && canSeeTab('bookings'), () => { switchTab('bookings'); setTimeout(() => openWalkin(), 150); }],
+    ['a', 'New appointment', () => canSeeTab('bookings'), () => { switchTab('bookings'); setTimeout(() => openBookingForm(), 150); }],
+    ['c', 'New customer', () => canSeeTab('customers'), () => { switchTab('customers'); setTimeout(() => openCustomerForm(), 150); }],
+    ['p', 'Request a part', () => canSeeTab('request_parts'), () => { switchTab('request_parts'); setTimeout(() => openRequestPartForm(), 150); }],
+    ['r', 'New reminder', () => canSeeTab('memos'), () => gpMemoNew()],
+    ['/', 'Search', () => !!g('gpSearch'), () => { const s = g('gpSearch'); s.focus(); s.select(); }]
+  ].filter(i => { try { return i[2](); } catch (_) { return false; } });
+  function mountFab() {
+    let f = g('gp6Fab');
+    if (!currentWorker || g('gpBoard')) { if (f) f.style.display = 'none'; return; }
+    if (!f) {
+      f = document.createElement('div'); f.id = 'gp6Fab'; f.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:9000;display:flex;flex-direction:column;align-items:flex-end;gap:8px';
+      f.innerHTML = `<div id="gp6FabMenu" style="display:none;flex-direction:column;gap:6px;align-items:flex-end"></div><button type="button" id="gp6FabBtn" aria-label="Quick add" title="Quick add (press ? for shortcuts)" style="width:52px;height:52px;border-radius:50%;border:0;background:var(--acc);color:#fff;font-size:28px;line-height:1;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35)">+</button>`;
+      document.body.appendChild(f);
+      g('gp6FabBtn').onclick = () => { const m = g('gp6FabMenu'), open = m.style.display === 'flex'; if (open) { m.style.display = 'none'; g('gp6FabBtn').textContent = '+'; return; } m.innerHTML = ITEMS().map(i => `<button type="button" data-k="${i[0]}" style="${btn};box-shadow:0 2px 8px rgba(0,0,0,.25);display:flex;gap:10px;align-items:center"><span>${esc(i[1])}</span><kbd style="font-size:11px;opacity:.6">${esc(i[0])}</kbd></button>`).join(''); m.querySelectorAll('button').forEach(b => b.onclick = () => { const it = ITEMS().find(x => x[0] === b.dataset.k); m.style.display = 'none'; g('gp6FabBtn').textContent = '+'; if (it) it[3](); }); m.style.display = 'flex'; g('gp6FabBtn').textContent = '×'; };
+    }
+    f.style.display = '';
+  }
+  const typing = el => el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
+  const modalOpen = () => !!document.querySelector('.gp-modal.open, #gp6Ask, #gpBoard');
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || !currentWorker || typing(e.target) || modalOpen()) return;
+    if (e.key === '?') { e.preventDefault(); showKeys(); return; }
+    const it = ITEMS().find(i => i[0] === e.key.toLowerCase()); if (it) { e.preventDefault(); it[3](); }
+  });
+  function showKeys() { _openSubModal({ title: 'Keyboard shortcuts', bodyHtml: `<div style="display:grid;grid-template-columns:auto 1fr;gap:8px 16px;font-size:14px">${ITEMS().map(i => `<kbd style="background:var(--bg2);border:1px solid var(--brd2);border-radius:6px;padding:2px 9px;text-align:center">${esc(i[0])}</kbd><span>${esc(i[1])}</span>`).join('')}<kbd style="background:var(--bg2);border:1px solid var(--brd2);border-radius:6px;padding:2px 9px;text-align:center">?</kbd><span>Show this list</span></div><div style="font-size:12px;color:var(--faint);margin-top:12px">Shortcuts work when you are not typing in a box. The round + button at the bottom right does the same with a tap.</div>`, footHtml: '<div style="flex:1"></div><button class="fbtn fbtn-save" onclick="closeSubModal()">Close</button>' }); }
+  window.gpShortcuts = showKeys;
+
+  // ───────── startup ─────────
+  async function start() {
+    try { ensureAp(); const [a, m] = await Promise.all([wsLoad('approvals'), wsLoad('memos')]); D.approvals = a || []; D.memos = m || []; } catch (e) { console.warn('[gp6 load]', e); }
+    try { ensureUi(); setBadge('approvals', pendingN()); setBadge('memos', dueN()); drawDash(); mountFab(); mountDupBtn(); if (hols().length) publishHolidays(); } catch (e) { console.warn('[gp6 start]', e); }
+  }
+  const _ea = window.enterApp;
+  if (typeof _ea === 'function') window.enterApp = function () { const r = _ea.apply(this, arguments); setTimeout(start, 3200); return r; };
+  setInterval(() => { try { mountFab(); } catch (_) {} }, 3000);
+  window.__gp6 = { guard, ask, ownerPinOk, queueReq, decide, dupGroups, selfDups, mergeCustomers, gpClosures: window.gpClosures, SETUP, checkLock, start, drawDash, memos, dueN };
+})();
+
 </script>
 <script src="../gp-busy.js"></script>
 </body>
