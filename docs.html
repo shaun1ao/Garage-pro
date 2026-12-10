@@ -4,138 +4,66 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Docs · Garage Pro</title>
-<meta name="description" content="Garage Pro documentation — learn how the software works." />
-<link rel="icon" type="image/png" href="garage-pro-logo.png" />
-<link rel="apple-touch-icon" href="garage-pro-logo.png" />
+<title>Privacy Policy · Garage Pro</title>
+<meta name="description" content="Garage Pro privacy policy — how we collect, use, and protect your data." />
 <link href="fonts/fonts.css" rel="stylesheet">
-<!-- Theme: applied before first paint so there's no flash of the wrong mode.
-     Stored choice wins; otherwise falls back to the OS-level preference.
-     Mirrors index.html / app/index.html exactly, so a choice made on one
-     page carries over to this one (same localStorage key). -->
-<script>
-(function(){
-  try{
-    var saved = localStorage.getItem('gp-theme');
-    var theme = saved || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-    if (theme === 'light') document.documentElement.setAttribute('data-theme','light');
-  }catch(e){}
-})();
-</script>
 <style>
-  /* ── tokens ──
-     Same monochrome ink system as index.html / app/index.html: --ink /
-     --ink-soft / --tint-rgb / --ink-text swap value between the two themes
-     below, and every --acc/--acc2/--teal/--teal2 usage in this file is
-     aliased to them, so the whole page recolors from these few lines. */
   :root {
-    --bg:#0c0c0b; --bg2:#141412; --surf:#1b1b18; --surf2:#232320;
-    --brd:rgba(255,255,255,.08); --brd2:rgba(255,255,255,.15);
-    --txt:#f2f1ec; --dim:#a5a39a; --faint:#726f65;
-    --ink:#f5f4ef; --ink-soft:#c7c5ba; --ink-text:#111110; --tint-rgb:245,244,239;
-    --acc:var(--ink); --acc2:var(--ink); --teal:var(--ink-soft); --teal2:var(--ink-soft);
+    --bg:#0a0e14; --bg2:#0e131c; --surf:#141b26; --surf2:#1a2330;
+    --brd:rgba(255,255,255,0.08); --brd2:rgba(255,255,255,0.14);
+    --txt:#eef2f7; --dim:#9aa7b8; --faint:#6b7888;
+    --acc:#ff7a18; --acc2:#ffb347; --teal:#20e3b2; --teal2:#16c79a;
     --fd:'Sora',system-ui,sans-serif; --fb:'Inter',system-ui,sans-serif;
-  }
-  :root[data-theme="light"] {
-    --bg:#faf9f5; --bg2:#f1efe8; --surf:#ffffff; --surf2:#f5f3ec;
-    --brd:rgba(17,17,15,.09); --brd2:rgba(17,17,15,.16);
-    --txt:#17170f; --dim:#57554b; --faint:#8a8778;
-    --ink:#141412; --ink-soft:#4b4943; --ink-text:#faf9f5; --tint-rgb:20,20,17;
   }
   *{box-sizing:border-box}
   html,body{margin:0;padding:0}
-  body{font-family:var(--fb);background:var(--bg);color:var(--txt);line-height:1.6;-webkit-font-smoothing:antialiased;min-height:100vh;transition:background .25s,color .25s}
+  body{font-family:var(--fb);background:var(--bg);color:var(--txt);line-height:1.6;-webkit-font-smoothing:antialiased;min-height:100vh}
   a{color:inherit;text-decoration:none}
-  ::selection{background:var(--ink);color:var(--ink-text)}
+  ::selection{background:var(--acc);color:#14100a}
 
-  /* ── Header (mirrors the marketing site) ── */
-  header.nav{position:sticky;top:0;z-index:50;background:rgba(12,12,11,.86);backdrop-filter:blur(14px);border-bottom:1px solid var(--brd)}
-  :root[data-theme="light"] header.nav{background:rgba(250,249,245,.86)}
-  .nav-inner{max-width:1280px;margin:0 auto;padding:16px 24px;display:flex;align-items:center;justify-content:space-between;gap:20px}
+  header.nav{position:sticky;top:0;z-index:50;background:rgba(10,14,20,.85);backdrop-filter:blur(14px);border-bottom:1px solid var(--brd)}
+  .nav-inner{max-width:900px;margin:0 auto;padding:16px 24px;display:flex;align-items:center;justify-content:space-between;gap:20px}
   .brand{display:flex;align-items:center;gap:10px;font-family:var(--fd);font-weight:800;font-size:17px}
   .brand-sub{font-size:.5em;font-weight:600;color:var(--faint,#888);letter-spacing:.01em;margin-left:2px}
-  .logo{width:32px;height:32px;border-radius:9px;background:var(--ink);display:grid;place-items:center;flex:none}
+  .logo{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,var(--acc),var(--acc2));display:grid;place-items:center;flex:none}
   .back-link{display:flex;align-items:center;gap:6px;color:var(--dim);font-weight:500;font-size:14px;transition:color .2s}
   .back-link:hover{color:var(--txt)}
 
-  /* ── theme toggle (same markup/behavior as index.html) ── */
-  .theme-toggle{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;border:1px solid var(--brd2);background:var(--surf);color:var(--dim);cursor:pointer;transition:color .2s,border-color .2s,background .2s;flex:none}
-  .theme-toggle:hover{color:var(--txt);border-color:var(--txt)}
-  .theme-toggle svg{width:17px;height:17px}
-  .theme-toggle .sun{display:none}.theme-toggle .moon{display:block}
-  :root[data-theme="light"] .theme-toggle .sun{display:block}
-  :root[data-theme="light"] .theme-toggle .moon{display:none}
-  .nav-inner-right{display:flex;align-items:center;gap:14px}
-
-  /* ── Layout ── */
-  .docs-wrap{max-width:1280px;margin:0 auto;padding:36px 24px 80px;display:grid;grid-template-columns:240px 1fr;gap:44px}
-  @media (max-width:860px){ .docs-wrap{grid-template-columns:1fr} }
-
-  /* ── Sidebar ── */
-  .sidebar{position:sticky;top:88px;align-self:start;max-height:calc(100vh - 110px);overflow-y:auto}
-  @media (max-width:860px){ .sidebar{position:static;max-height:none;margin-bottom:8px} }
-  .sidebar-group{margin-bottom:22px}
-  .sidebar-group h4{font-family:var(--fd);font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);margin:0 0 8px;padding:0 12px}
-  .sidebar a{display:block;padding:8px 12px;border-radius:8px;font-size:14px;color:var(--dim);font-weight:500;transition:background .15s,color .15s}
-  .sidebar a:hover{background:var(--surf);color:var(--txt)}
-  .sidebar a.active{background:rgba(var(--tint-rgb),.12);color:var(--txt);font-weight:700}
-
-  /* ── Banner ── */
-  .under-dev-banner{display:flex;align-items:center;gap:14px;background:rgba(var(--tint-rgb),.06);border:1px solid var(--brd2);border-radius:14px;padding:16px 20px;margin-bottom:36px}
-  .under-dev-banner .dot{width:9px;height:9px;border-radius:50%;background:var(--ink);flex:none;box-shadow:0 0 0 4px rgba(var(--tint-rgb),.18);animation:pulse 1.8s ease-in-out infinite}
-  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
-  .under-dev-banner strong{color:var(--txt)}
-  .under-dev-banner p{margin:2px 0 0;font-size:13.5px;color:var(--dim)}
-
-  /* ── Content ── */
-  .docs-content h1{font-family:var(--fd);font-size:32px;font-weight:800;margin:0 0 10px}
-  .docs-content .lead{font-size:15.5px;color:var(--dim);margin:0 0 30px;max-width:640px}
-  .section-card{background:var(--surf);border:1px solid var(--brd);border-radius:16px;padding:28px 26px;margin-bottom:20px}
-  .section-card h2{font-family:var(--fd);font-size:19px;font-weight:700;margin:0 0 6px;display:flex;align-items:center;gap:10px}
-  .section-card .ic{width:34px;height:34px;border-radius:9px;background:var(--surf2);display:grid;place-items:center;color:var(--acc2);flex:none}
-  .section-card p.desc{font-size:13.5px;color:var(--faint);margin:0 0 16px}
-  .placeholder-body{border:1.5px dashed var(--brd2);border-radius:10px;padding:22px;text-align:center;color:var(--faint);font-size:13.5px;background:var(--bg2)}
-  .placeholder-body b{color:var(--dim)}
-
-  /* ── Content-formatting helpers ── */
-  .section-card p{font-size:14.5px;color:var(--dim);margin:0 0 14px}
-  .section-card p:last-child{margin-bottom:0}
-  .section-card h3{font-family:var(--fd);font-size:14.5px;font-weight:700;color:var(--txt);margin:20px 0 8px}
-  .section-card h3:first-of-type{margin-top:4px}
-  .doc-steps{margin:0 0 16px;padding:0;list-style:none;counter-reset:step}
-  .doc-steps li{counter-increment:step;position:relative;padding:0 0 14px 34px;font-size:14px;color:var(--dim);border-left:1.5px solid var(--brd2);margin-left:13px}
-  .doc-steps li:last-child{border-color:transparent;padding-bottom:0}
-  .doc-steps li::before{content:counter(step);position:absolute;left:-13px;top:0;width:26px;height:26px;border-radius:50%;background:var(--surf2);border:1.5px solid var(--brd2);color:var(--acc2);font-family:var(--fd);font-weight:700;font-size:12px;display:grid;place-items:center}
-  .doc-steps li b{color:var(--txt)}
-  .doc-list{margin:0 0 16px;padding:0 0 0 4px;list-style:none}
-  .doc-list li{position:relative;padding:0 0 10px 20px;font-size:14px;color:var(--dim)}
-  .doc-list li::before{content:'';position:absolute;left:0;top:8px;width:6px;height:6px;border-radius:50%;background:var(--teal)}
-  .doc-list li b{color:var(--txt)}
-  .doc-list li:last-child{padding-bottom:0}
-  .doc-video-link{scroll-margin-top:96px;margin:16px 0}
-  .doc-video-link a{display:inline-block;padding:11px 18px;border:1px solid var(--brd2);border-radius:10px;background:var(--bg2);font-weight:700;text-decoration:none;color:inherit}
-  .doc-video-link a:hover{border-color:var(--acc)}
-  .doc-note{display:flex;gap:10px;background:var(--bg2);border:1px solid var(--brd2);border-radius:10px;padding:12px 14px;font-size:13px;color:var(--dim);margin:14px 0}
-  .doc-note svg{flex:none;color:var(--acc2);margin-top:1px}
-  .role-tag{display:inline-block;background:var(--surf2);border:1px solid var(--brd2);color:var(--acc2);font-family:var(--fb);font-weight:700;font-size:11.5px;padding:2px 8px;border-radius:100px;white-space:nowrap}
-  .status-chain{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 16px;font-size:12px}
-  .status-chain .st{background:var(--surf2);border:1px solid var(--brd2);color:var(--txt);padding:4px 10px;border-radius:100px;font-weight:600}
-  .status-chain .arrow{color:var(--faint)}
-
-  /* ── Footer note ── */
-  .docs-footer-note{margin-top:40px;padding-top:24px;border-top:1px solid var(--brd);font-size:13px;color:var(--faint);text-align:center}
+  .wrap{max-width:900px;margin:0 auto;padding:48px 24px 90px}
+  .lead{font-size:15.5px;color:var(--dim);margin:0 0 6px}
+  .updated{font-size:13px;color:var(--faint);margin:0 0 36px}
+  h1{font-family:var(--fd);font-size:34px;font-weight:800;margin:0 0 12px}
+  h2{font-family:var(--fd);font-size:19px;font-weight:700;margin:34px 0 12px;color:var(--txt)}
+  h2 .num{color:var(--acc2);margin-right:8px}
+  p{font-size:14.5px;color:var(--dim);margin:0 0 14px}
+  ul{margin:0 0 14px;padding:0 0 0 4px;list-style:none}
+  li{position:relative;padding:0 0 10px 20px;font-size:14.5px;color:var(--dim)}
+  li::before{content:'';position:absolute;left:0;top:8px;width:6px;height:6px;border-radius:50%;background:var(--teal)}
+  li:last-child{padding-bottom:0}
+  b,strong{color:var(--txt)}
+  .card{background:var(--surf);border:1px solid var(--brd);border-radius:16px;padding:26px 28px;margin-bottom:8px}
+  .note{display:flex;gap:10px;background:var(--bg2);border:1px solid var(--brd2);border-radius:10px;padding:14px 16px;font-size:13.5px;color:var(--dim);margin:20px 0 30px}
+  .note svg{flex:none;color:var(--acc2);margin-top:2px}
+  .toc{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 34px}
+  .toc a{font-size:12.5px;font-weight:600;color:var(--dim);background:var(--surf);border:1px solid var(--brd2);padding:6px 12px;border-radius:100px;transition:color .15s,border-color .15s}
+  .toc a:hover{color:var(--acc2);border-color:var(--acc2)}
+  table{width:100%;border-collapse:collapse;margin:0 0 16px;font-size:13.5px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--brd)}
+  th{color:var(--txt);font-family:var(--fd);font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--faint)}
+  td{color:var(--dim)}
+  .foot-note{margin-top:44px;padding-top:24px;border-top:1px solid var(--brd);font-size:13px;color:var(--faint);text-align:center}
 </style>
-<link rel="canonical" href="https://garagepro.me/docs.html" />
+<link rel="canonical" href="https://garagepro.me/privacy.html" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="Garage Pro" />
 <meta property="og:locale" content="en_IN" />
-<meta property="og:title" content="Docs · Garage Pro" />
-<meta property="og:description" content="Garage Pro documentation — learn how the software works." />
-<meta property="og:url" content="https://garagepro.me/docs.html" />
+<meta property="og:title" content="Privacy Policy · Garage Pro" />
+<meta property="og:description" content="Garage Pro privacy policy — how we collect, use, and protect your data." />
+<meta property="og:url" content="https://garagepro.me/privacy.html" />
 <meta property="og:image" content="https://garagepro.me/garage-pro-logo.png" />
 <meta name="twitter:card" content="summary" />
-<meta name="twitter:title" content="Docs · Garage Pro" />
-<meta name="twitter:description" content="Garage Pro documentation — learn how the software works." />
+<meta name="twitter:title" content="Privacy Policy · Garage Pro" />
+<meta name="twitter:description" content="Garage Pro privacy policy — how we collect, use, and protect your data." />
 <meta name="twitter:image" content="https://garagepro.me/garage-pro-logo.png" />
 </head>
 <body>
@@ -143,739 +71,188 @@
 <header class="nav">
   <div class="nav-inner">
     <a href="index.html" class="brand">
-      <span class="logo"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="var(--ink-text)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17v3h3l5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2-2 2.3-2.3z"/></svg></span>
-      Garage&nbsp;Pro Docs
+      <span class="logo"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#170f05" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17v3h3l5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2-2 2.3-2.3z"/></svg></span>
+      Garage&nbsp;Pro
     </a>
-    <div class="nav-inner-right">
-      <a href="index.html" class="back-link">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-        Back to garagepro.me
-      </a>
-      <button class="theme-toggle" id="themeToggle" onclick="toggleGpTheme()" aria-label="Toggle light/dark mode" title="Toggle light/dark mode">
-        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-      </button>
-    </div>
+    <a href="index.html" class="back-link">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+      Back to garagepro.me
+    </a>
   </div>
 </header>
 
-<div class="docs-wrap">
+<div class="wrap">
+  <h1>Privacy Policy</h1>
+  <p class="lead">How Garage Pro collects, uses, stores, and protects the data that passes through the platform.</p>
+  <p class="updated">Last updated: <span id="lastUpdated"></span></p>
 
-  <!-- ══════════════ SIDEBAR (design only — content below is the same
-       "under development" placeholder for every section for now) ══════════════ -->
-  <nav class="sidebar" id="docsSidebar">
-    <div class="sidebar-group">
-      <h4>Get started</h4>
-      <a href="#getting-started" class="active">Getting started</a>
-      <a href="#roles-permissions">Roles &amp; permissions</a>
-      <a href="#setup-wizard">Setup wizard</a>
-    </div>
-    <div class="sidebar-group">
-      <h4>Day-to-day workflow</h4>
-      <a href="#bookings">Bookings &amp; appointments</a>
-      <a href="#job-cards">Job cards</a>
-      <a href="#inspection">Digital vehicle inspection</a>
-      <a href="#estimates">Estimates &amp; approvals</a>
-      <a href="#parts">Parts &amp; inventory</a>
-      <a href="#invoicing">Invoicing &amp; payments</a>
-    </div>
-    <div class="sidebar-group">
-      <h4>Customer communication</h4>
-      <a href="#notifications">Email &amp; WhatsApp updates</a>
-      <a href="#tracking">Track Repair page</a>
-      <a href="#feedback">Customer feedback</a>
-      <a href="#online-booking">Online booking page</a>
-      <a href="#portal">Customer portal</a>
-      <a href="#languages">Languages &amp; translation</a>
-    </div>
-    <div class="sidebar-group">
-      <h4>Specialised workflows</h4>
-      <a href="#insurance">Insurance claims</a>
-      <a href="#multi-branch">Multi-branch chains</a>
-      <a href="#fleet">Fleet accounts</a>
-      <a href="#breakdown">Breakdown / tow requests</a>
-      <a href="#extras">Live feed, loaner cars &amp; instalments</a>
-      <a href="#more">Reports, pickups, vouchers &amp; export</a>
-      <a href="#gp2">Pay link, warranty, e-invoice &amp; offline</a>
-      <a href="#printing">Printing job cards</a>
-      <a href="#privacy-controls">Privacy, unsubscribe &amp; cancelling</a>
-      <a href="#parts-exchange">Parts Exchange</a>
-      <a href="#scan-packages">Barcode scan &amp; job packages</a>
-    </div>
-    <div class="sidebar-group">
-      <h4>Reference</h4>
-      <a href="#reports">Reports &amp; analytics</a>
-      <a href="#workload">Technician workload</a>
-      <a href="#productivity">Technician productivity</a>
-      <a href="#country-tax">Country, tax &amp; invoices</a>
-      <a href="#billing">Plans &amp; billing</a>
-      <a href="#troubleshooting">Troubleshooting &amp; FAQ</a>
-    </div>
-  </nav>
+  <div class="note">
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+    <span>This policy covers the Garage Pro marketing site (garagepro.me), the workshop web app, and the Garage Pro mobile app. If any term here conflicts with a signed enterprise agreement, the signed agreement controls.</span>
+  </div>
 
-  <!-- ══════════════ CONTENT ══════════════ -->
-  <main class="docs-content">
-    <h1>Documentation</h1>
-    <p class="lead">Everything you need to learn how Garage Pro works — from your first setup wizard to running a multi-branch chain.</p>
+  <div class="toc">
+    <a href="#overview">1. Overview</a>
+    <a href="#data-we-collect">2. Data we collect</a>
+    <a href="#how-we-use-it">3. How we use it</a>
+    <a href="#sharing">4. Sharing &amp; disclosure</a>
+    <a href="#storage">5. Storage &amp; security</a>
+    <a href="#retention">6. Retention &amp; deletion</a>
+    <a href="#your-rights">7. Your rights &amp; choices</a>
+    <a href="#customer-data">8. End-customer data (your customers)</a>
+    <a href="#cookies">9. Cookies &amp; tracking</a>
+    <a href="#features-data">9a. Optional features &amp; data</a>
+    <a href="#consent-controls">9b. Consent &amp; your controls</a>
+    <a href="#children">10. Children's data</a>
+    <a href="#changes">11. Changes to this policy</a>
+    <a href="#contact">12. Contact us</a>
+  </div>
 
-    <div class="under-dev-banner">
-      <span class="dot"></span>
-      <div>
-        <strong>These docs are being filled in.</strong>
-        <p>The sections below now cover how each part of Garage Pro actually works. We're still expanding them with more screenshots and edge cases — if something's unclear, the app itself is the source of truth.</p>
-      </div>
-    </div>
+  <div class="card">
+    <h2 id="overview"><span class="num">1.</span>Overview</h2>
+    <p>Garage Pro ("Garage Pro", "we", "us", "our") provides workshop management software for independent garages and workshop chains, used through <b>garagepro.me</b>, the workshop web app, and the Garage Pro mobile app (together, the "Service"). This policy explains what personal data we collect from workshop owners and staff who use the Service ("you", "your workshop"), and — separately — how workshop data about vehicle owners is handled on your behalf.</p>
+    <p>By using the Service you agree to the collection and use of information as described here. If you don't agree, please don't use the Service.</p>
+  </div>
 
-    <section id="getting-started" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 5l7 7-7 7"/></svg></span>Getting started</h2>
-      <p class="desc">Your first login, the setup wizard, and adding your first booking.</p>
-      <p>Garage Pro is a web app — there's nothing to install. Open <code>garagepro.me/app</code> in any browser, on any device, and you're in.</p>
-      <p class="doc-video-link" id="video-setup"><a href="https://www.youtube.com/watch?v=JY9zIAe5VYw" target="_blank" rel="noopener">▶ Click here to watch a video walkthrough</a></p>
-      <h3>Signing in</h3>
-      <p>There are two login levels:</p>
-      <ul class="doc-list">
-        <li><b>Workshop account</b> — the owner's email + password (or Google sign-in). This is the "master key" used once to set up the workshop and manage settings.</li>
-        <li><b>Worker PIN</b> — day-to-day staff sign in with a short PIN tied to their name and role, from the same shared login screen. No email or password to remember on the floor.</li>
-      </ul>
-      <h3>First run</h3>
-      <ol class="doc-steps">
-        <li>Sign in for the first time and Garage Pro drops you straight into the <b>Setup Wizard</b> — see the next section.</li>
-        <li>Once setup is done, you land on the <b>Dashboard</b>: today's bookings, bay status, and any pending notifications.</li>
-        <li>Add your first <b>Appointment</b> (or a walk-in), check the vehicle in, and open a <b>Job Card</b> — that's the core loop the rest of the app builds on.</li>
-      </ol>
-      <div class="doc-note">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        <div>Every screen in the app is shared in real time — if two people have it open on different devices, both see changes the moment they happen.</div>
-      </div>
-    </section>
+  <div class="card">
+    <h2 id="data-we-collect"><span class="num">2.</span>Data we collect</h2>
+    <p><b>Account &amp; workshop data</b> — when you sign up, we collect your name, email address, phone number, garage/company name, city/state, and password (stored hashed, never in plain text).</p>
+    <p><b>Operational data you enter</b> — appointments, job cards, vehicle details, inspection checklists, estimates, invoices, parts/inventory records, staff roster and roles, and chat messages between your staff, all created and stored so the Service can function.</p>
+    <p><b>Photos</b> — vehicle intake/inspection photos you or your staff upload, hosted via our image-hosting provider (Cloudinary) or embedded directly in your records.</p>
+    <p><b>Device &amp; usage data</b> — IP address, browser/device type, app version, and basic usage/log data (e.g. pages visited, feature usage, error logs) used to keep the Service reliable and to improve it.</p>
+    <p><b>Payment data</b> — if you subscribe to a paid plan, billing details are processed by our payment provider, Lemon Squeezy, which acts as merchant of record; we do not store full card numbers on our own servers.</p>
+    <p><b>Communications</b> — messages you send us via email, WhatsApp, or the in-app feedback tool.</p>
+  </div>
 
-    <section id="roles-permissions" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7" r="4"/><path d="M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>Roles &amp; permissions</h2>
-      <p class="desc">Owner, Manager, Service Advisor, Floor Manager, Parts, Mechanic — and how to build your own custom role.</p>
-      <p>Every worker has exactly one role, and each role has its own default set of tabs and actions. This is what keeps a mechanic from accidentally editing an invoice, or a receptionist from touching inventory.</p>
-      <h3>Built-in roles</h3>
-      <ul class="doc-list">
-        <li><span class="role-tag">Owner</span> / <span class="role-tag">Manager</span> — full access to everything, including Settings and role permissions. Owners can't be demoted or removed by anyone else, so a workshop can never accidentally lock itself out.</li>
-        <li><span class="role-tag">Service Advisor</span> — owns customer-facing work: estimates, sending them for approval, invoicing, and all WhatsApp/email sends.</li>
-        <li><span class="role-tag">Floor Manager</span> — owns the shop floor: assigning technicians, bay moves, quality control sign-off.</li>
-        <li><span class="role-tag">Parts</span> — owns inventory and parts requests: pricing, ordering, receiving stock. Gets Job Cards access by default too, so they can see VIN/parts context without extra setup.</li>
-        <li><span class="role-tag">Mechanic</span> (worker) — sees only the jobs assigned to them, plus the inspection checklist. No estimate or pricing access.</li>
-        <li><span class="role-tag">Receptionist</span> — front-desk basics: bookings and check-in.</li>
-      </ul>
-      <h3>Custom roles</h3>
-      <p>From Settings → Role Permissions, an Owner/Manager can add a custom role name and tick exactly which tabs it can see — useful for a titled position (e.g. "Senior Technician") that needs slightly different access than the defaults.</p>
-      <div class="doc-note">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        <div>Permission checks happen both in the UI (buttons hide) and underneath (actions are blocked even if attempted directly) — so tightening a role's access is a real security boundary, not just a cosmetic one.</div>
-      </div>
-    </section>
+  <div class="card">
+    <h2 id="how-we-use-it"><span class="num">3.</span>How we use it</h2>
+    <ul>
+      <li>To provide, operate, and maintain the Service — syncing your data live across your devices and staff.</li>
+      <li>To authenticate accounts and enforce role-based access within your workshop.</li>
+      <li>To send transactional notifications (job status updates, SLA alerts, parts requests) to your staff and, where you've enabled it, to your customers via WhatsApp.</li>
+      <li>To send service-related emails (e.g. daily closing summaries, invoice links) that you or your workshop configure.</li>
+      <li>To monitor, troubleshoot, and improve the Service, and to detect and prevent fraud or abuse.</li>
+      <li>To communicate with you about your account, updates, or support requests.</li>
+      <li>To enforce our subscription/billing terms.</li>
+    </ul>
+    <p>We do <b>not</b> sell your data or your customers' data to third parties, and we do not use your workshop's operational data to train third-party AI models.</p>
+  </div>
 
-    <section id="setup-wizard" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>Setup wizard</h2>
-      <p class="desc">Workshop info, bays, departments, and your first team members.</p>
-      <p>Shown once, automatically, the first time a new workshop account signs in. It walks through everything Garage Pro needs before the floor can start using it:</p>
-      <ol class="doc-steps">
-        <li><b>Workshop info</b> — name, address, <b>country</b>, state or emirate, tax number (GSTIN or TRN) and logo. This feeds every invoice and email footer.</li>
-        <li><b>Bays</b> — how many service bays you have and their types (e.g. general, alignment, wash) — this is what powers the live bay-status board.</li>
-        <li><b>Departments</b> — Mechanical, Electrical, Body Shop, etc. Each has its own list of service types, editable later from Settings.</li>
-        <li><b>Team members</b> — add your first workers, assign a role to each, and a PIN is generated for them to sign in with.</li>
-      </ol>
-      <p>Every field here can be changed later from Settings — the wizard just gets you to a usable starting point fast.</p>
-    </section>
+  <div class="card">
+    <h2 id="sharing"><span class="num">4.</span>Sharing &amp; disclosure</h2>
+    <p>We share data only with the service providers that make Garage Pro work, and only to the extent needed:</p>
+    <table>
+      <thead><tr><th>Provider</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td>Google Firebase</td><td>Authentication, database (Firestore), and hosting</td></tr>
+        <tr><td>Cloudinary</td><td>Photo hosting for vehicle intake/inspection images</td></tr>
+        <tr><td>Resend (email) and Vercel (hosting of the email service)</td><td>Sending the emails your workshop and its customers receive</td></tr>
+        <tr><td>Cloudflare Workers</td><td>Activating a subscription after payment (receives Lemon Squeezy's payment notice)</td></tr>
+        <tr><td>US National Highway Traffic Safety Administration (vPIC VIN decoder)</td><td>Looking up make, model and year from a VIN a workshop has scanned — <b>only if “Decode VINs after scanning” is on</b>; the VIN alone is sent</td></tr>
+        <tr><td>Google Analytics and ipapi.co / geojs.io</td><td>Website analytics and coarse visitor location — <b>only if you accept analytics</b> on the marketing site</td></tr>
+        <tr><td>WhatsApp (via wa.me links)</td><td>Optional customer status-update messages, sent from your own device/number</td></tr>
+        <tr><td>Lemon Squeezy (payment processor &amp; merchant of record)</td><td>Subscription billing, card payments, tax and invoices</td></tr>
+      </tbody>
+    </table>
+    <p>We may also disclose data if required by law, to protect the rights and safety of Garage Pro, our users, or the public, or in connection with a merger, acquisition, or sale of assets (with notice to you).</p>
+  </div>
 
-    <section id="bookings" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>Bookings &amp; appointments</h2>
-      <p class="desc">Scheduling, walk-ins, check-in, and the calendar view.</p>
-      <p>Every vehicle's visit starts life as an appointment — whether it was booked ahead of time or just walked in off the street.</p>
-      <h3>Creating one</h3>
-      <ul class="doc-list">
-        <li><b>Scheduled</b> — pick a customer (or add a new one), the vehicle, a service type, and a date/time range. Garage Pro warns you if it conflicts with something already booked.</li>
-        <li><b>Walk-in</b> — either type the details straight in, or scan the vehicle's QR code (if it's been to the workshop before, or any workshop on the network) to auto-fill the customer and car.</li>
-        <li><b>Quick booking</b> — a shorter form for when you just need a plate, name and time fast.</li>
-      </ul>
-      <h3>Check-in</h3>
-      <p><a href="https://www.youtube.com/watch?v=JY9zIAe5VYw" target="_blank" rel="noopener">▶ Watch checking in a car</a> in the video walkthrough.</p>
-      <p>When the car physically arrives, checking in the appointment marks it "Arrived" and is the trigger a Service Advisor uses to <b>Create Job Card</b> — which also runs a quick vehicle-intake checklist (spare wheel, tools, fuel level, existing damage) while the customer is still standing there.</p>
-      <h3>Calendar view</h3>
-      <p>The Appointments tab has a calendar view alongside the list, so you can see a day or week's bookings at a glance instead of scrolling a table.</p>
-    </section>
+  <div class="card">
+    <h2 id="storage"><span class="num">5.</span>Storage &amp; security</h2>
+    <p>Data is stored on Google Firebase infrastructure with per-workshop access isolation enforced at the database rules level — one workshop's account cannot read another workshop's data. Passwords are never stored in plain text. Access to your workshop's data within the Service is gated by the roles you assign to your own staff.</p>
+    <p>No method of transmission or storage is 100% secure. We work to protect your data but can't guarantee absolute security.</p>
+  </div>
 
-    <section id="job-cards" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l1 3H8l1-3z"/><path d="M5 6h14v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6z"/></svg></span>Job cards</h2>
-      <p class="desc">The accordion sections, status flow, and who does what at each stage.</p>
-      <p>The job card is the single record that follows a car from drop-off to hand-back. It's organised into collapsible sections — Vehicle intake, Estimate, Parts, Charges, Inspection, Photos, Insurance — with a jump-bar at the top so you can get to any of them without endless scrolling. The customer's name, phone and email are shown right at the top of the card (pulled live from their customer record, so an updated number always shows here, not whatever was cached when the job was created) alongside the plate, VIN and service type.</p>
-      <h3>Vehicle intake &amp; the damage diagram</h3>
-      <p>Right after a job card is created, the Service Advisor runs a short intake check with the customer still standing there: what's in the car (spare wheel, tool kit, documents, floor mats…), the fuel level, and any pre-existing damage.</p>
-      <ul class="doc-list">
-        <li>Damage is marked by <b>tapping a car diagram</b> rather than typed as free text — each tap drops a numbered pin you label as a scratch, dent, crack, rust or missing part, with an optional note. Tap a pin again to edit or remove it.</li>
-        <li>The pins and the checklist are shown back read-only in the job card's <b>Vehicle intake</b> section, so nothing captured at drop-off gets buried.</li>
-        <li>The same diagram is shown to the customer on the estimate-approval page and the Track page — so damage is agreed <i>before</i> work starts, rather than argued about at handover.</li>
-      </ul>
-      <h3>The status flow</h3>
-      <div class="status-chain">
-        <span class="st">Awaiting Assignment</span><span class="arrow">→</span>
-        <span class="st">Technician Assigned</span><span class="arrow">→</span>
-        <span class="st">Inspected</span><span class="arrow">→</span>
-        <span class="st">Estimate Sent</span><span class="arrow">→</span>
-        <span class="st">Estimate Approved</span><span class="arrow">→</span>
-        <span class="st">In Progress</span><span class="arrow">→</span>
-        <span class="st">Awaiting QC</span><span class="arrow">→</span>
-        <span class="st">QC Passed</span><span class="arrow">→</span>
-        <span class="st">Washing</span><span class="arrow">→</span>
-        <span class="st">Ready for Pickup</span><span class="arrow">→</span>
-        <span class="st">Delivered</span>
-      </div>
-      <p>Each transition notifies whoever needs to act next — the Floor Manager when a job needs a technician, the assigned mechanic the moment they're handed a car, Parts once it's inspected, the Service Advisor once QC passes. You very rarely need to go looking for what to do next; the notification finds you.</p>
-      <h3>Moving several cars at once</h3>
-      <p>When the same thing happens to a batch of cars — everything on the ramp passing QC, five jobs going out for wash — tick the checkbox on each row in the Job Cards list and set the new status once for all of them. Selection only ever covers rows you can currently see, so a filter or search can't sweep in a car you didn't mean to touch. Bulk moves skip the per-job staff notifications (twelve at once would just bury the team) but still push each car's new status to the customer's tracking page. Available to Service Advisors, Floor Managers and Owner/Manager.</p>
-      <h3>Printing a paper job card</h3>
-      <p>The <b>Print job card</b> button produces an A4 sheet built for the shop floor rather than a screenshot of the app: plate, customer and vehicle details, the numbered customer complaints, the intake checklist and damage diagram, then ruled blank space for the technician's own findings and three signature lines (technician, quality check, customer). Useful for workshops that still want paper on the windscreen, and for handing something physical to a customer.</p>
-      <h3>Sending a WhatsApp update anytime</h3>
-      <p>A Service Advisor can open the <b>WhatsApp update</b> button on any job card and send a pickup-time reminder, a "ready for pickup" message, the invoice, or a fully custom message — independent of the automatic status-based sends (see <a href="#notifications" style="color:var(--acc2)">Email &amp; WhatsApp updates</a>).</p>
-    </section>
+  <div class="card">
+    <h2 id="retention"><span class="num">6.</span>Retention &amp; deletion</h2>
+    <p>We retain your account and operational data for as long as your account is active, and for a reasonable period after cancellation in case you reactivate or need an export. You can request deletion of your workshop's account and associated data at any time by contacting us — we'll delete it within a reasonable timeframe, except where we're required to retain records by law (e.g. financial/invoice records).</p>
+        <p><strong>Support access.</strong> We can view a workshop's jobs, bookings, customers, invoices, stock and queue only while the owner has switched on “Garage Pro support access” in Settings. The access is read-only, expires automatically (24 hours to 7 days, the owner's choice), can be switched off at any time, and each time we open a section is recorded in a log the owner can see. We never see staff PINs or account settings through it.</p>
+        <p><strong>Problem reports.</strong> If a workshop uses “Report a problem” in the app, we receive what it wrote, its contact details, the page it was on, basic device details (browser, screen size, online or offline) and the last few error messages. We use this only to find and fix the problem and to reply. We also record how many job cards a workshop has (a number only, no job content) so we can offer help to workshops that have not yet got started.</p>
+    <p><strong>Signatures.</strong> Where a workshop uses estimate approval or vehicle check-out, we store on its behalf the signature drawn by the customer or collector (with their name and the date) and by workshop staff, and print them on the related estimate or invoice. Staff can have a saved signature removed at any time.</p>
+  </div>
 
-    <section id="inspection" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 3v18M13 8h5M13 16h5"/></svg></span>Digital vehicle inspection</h2>
-      <p class="desc">Running the checklist, flagging conditions, and attaching photos.</p>
-      <p>The Inspection section of a job card is a structured checklist — tyres, brakes, fluids, lights, and whatever else your workshop wants covered — that the assigned worker or Floor Manager fills in.</p>
-      <ul class="doc-list">
-        <li>Each item gets a <b>condition</b>: good, fair, or needs replacing.</li>
-        <li>Anything flagged <b>fair</b> or <b>replace</b> shows up as an inspection-flag count right on the job card summary, so nothing quietly gets missed before the estimate goes out.</li>
-        <li>A photo can be attached to any item — handy evidence for both the customer conversation and an insurance claim.</li>
-        <li>A flagged item can be pushed straight into the Estimate section as a suggested part or service, instead of re-typing it.</li>
-      </ul>
-    </section>
+  <div class="card">
+    <h2 id="your-rights"><span class="num">7.</span>Your rights &amp; choices</h2>
+    <ul>
+      <li><b>Access &amp; correction</b> — you can view and edit most of your data directly within the app (Settings, My Account).</li>
+      <li><b>Export</b> — reasonable data-export requests can be made by contacting support.</li>
+      <li><b>Deletion</b> — request account/data deletion at any time (see Retention above).</li>
+      <li><b>Marketing communications</b> — you can opt out of non-essential emails at any time; transactional/operational messages tied to using the Service can't be turned off without disabling the underlying feature.</li>
+    </ul>
+    <p>Depending on where you're located, you may have additional rights under local law (e.g. India's Digital Personal Data Protection Act, the UAE's Federal Decree-Law No. 45 of 2021 on Personal Data Protection, Qatar's Personal Data Privacy Protection Law (Law No. 13 of 2016), US state privacy laws such as California's CCPA/CPRA, data-protection rules that apply in Pakistan, or the EU/UK GDPR). We'll honor applicable rights requests — contact us to exercise them.</p>
+  </div>
 
-    <section id="estimates" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="m9.5 9 1.5 1.5L14 7.5"/></svg></span>Estimates &amp; approvals</h2>
-      <p class="desc">Pricing a job, sending the link, and what the customer sees.</p>
-      <p>The Estimate section is quote-only — nothing here touches your actual stock until the customer approves and the repair is billed for real.</p>
-      <h3>Building the estimate</h3>
-      <ul class="doc-list">
-        <li>Add parts <b>from inventory</b> (already-priced stock items), <b>from a priced parts request</b> (something Parts had to source specially), or as a plain manual line.</li>
-        <li>Add labour/service lines the same way.</li>
-        <li>When it's ready, press <b>Done</b> — this is the one moment a notification fires (to the Service Advisor and the assigned worker), rather than pinging someone every time a single line is added.</li>
-      </ul>
-      <h3>Concerns — separate estimates within one job</h3>
-      <p>Instead of one estimate covering the whole job, you can break it into <b>concerns</b> — e.g. "AC not cooling" and "brake pads worn" on the same car — each with its own line items, its own assigned mechanic(s), and its own approval link. Different concerns can go to different mechanics for jobs where specialty matters (an AC specialist shouldn't be the one assigned to a brake job), and the same mechanic can just as easily be assigned to more than one — or use the "Assign to all concerns" shortcut when one person is doing the whole car. Tick several concerns and send them <b>combined into a single link</b> instead, if you'd rather the customer see everything at once. Every part — whether it's a manual estimate line or one pulled in from a priced parts request — carries a <b>Concern</b> dropdown so it's always clear which customer complaint it's for, and that stays editable right up until the estimate is sent.</p>
-      <h3>Sending it to the customer</h3>
-      <p>The Service Advisor sends a link the customer opens on their own phone — no login — by email, or shares it directly. They see each line item and can approve or reject it individually, then submit their decision. That comes straight back to the workshop: a full approval moves the job to <b>Estimate Approved</b>, a partial approval flags exactly which lines were rejected, and a full rejection routes the car back to the Floor Manager to reassemble and release without repair. An estimate can still be sent even after the job has moved to <b>In Progress</b> — useful when a mechanic finds something extra mid-repair — and doing so no longer knocks the job's status back to "Estimate Sent"; it stays In Progress (or wherever it's got to) while the new items go out for approval alongside it.</p>
-      <p>Every line shows its price <b>excluding GST, the GST amount, and the final inclusive price</b> — so the customer can see exactly what tax they're paying on each part and each labour line, not just one lump figure at the bottom. The total at the bottom is the GST-inclusive sum of <b>every</b> part on the estimate, combined. They can also download the whole quote as a printable PDF, and if damage was pinned at intake, the diagram appears on the same page.</p>
-      <h3>Changing a decision later</h3>
-      <p>A rejected item isn't a dead end — it stays visible on the same link (not hidden), clearly marked as declined, with Approve still available. The customer can reopen their link at any time and flip a rejection into an approval; the workshop is notified again the moment they resubmit. The link only stops being editable once every item on it is either approved or dropped.</p>
-      <p>Sending an <b>updated</b> estimate after some items are already approved doesn't lose that decision or start a new link from scratch — every resend mints a fresh, single-use link (so an old copy of the estimate can't be reused after the pricing changed), and on that fresh link the already-approved items are shown pinned to the top, locked and marked "Already approved," with the new or still-pending items below for the customer to act on. The running total always reflects everything approved plus everything still open.</p>
-      <div class="doc-note">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        <div>If an estimate gets edited again after it was already marked "ready for review," the Service Advisor is notified that it changed, so a revised quote never slips out unnoticed.</div>
-      </div>
-    </section>
+  <div class="card">
+    <h2 id="customer-data"><span class="num">8.</span>End-customer data (your customers)</h2>
+    <p>As a workshop using Garage Pro, <b>you</b> are the data controller for the vehicle-owner data you enter into the Service (names, phone numbers, vehicle details, service history). Garage Pro acts as your data processor — we store and process that data on your behalf, under your instructions, to run the Service. You're responsible for having the appropriate basis (e.g. notice/consent) to collect and store your customers' data under applicable law, and for responding to your customers' own privacy requests about their data.</p>
+    <p>Public-facing features — the Track Repair page and estimate-approval links — expose only the specific job/estimate details behind a unique link or reference number, not a directory of your full customer list.</p>
+  </div>
 
-    <section id="parts" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/></svg></span>Parts &amp; inventory</h2>
-      <p class="desc">Requesting, pricing, ordering, and stock deduction.</p>
-      <h3>Parts requests</h3>
-      <p>When a worker needs a part that isn't already staged on the job, they submit a <b>parts request</b> — tagging each item with which <b>customer concern</b> it's for (or "Other findings" if it isn't tied to a specific complaint). The Parts department sees every open request, prices it, and either fulfils it from stock or marks it Ordered/Received — with the requesting worker notified as it moves.</p>
-      <p>A vehicle only ever has <b>one running request</b> at a time — if a worker submits a new request while an earlier one for the same job is still open (Pending), the new items are added to it instead of spawning a duplicate. The Parts department can also add a part directly from a request's detail view — handy for something found mid-job — so a job can be <b>partially estimated</b>: some items already priced and ordered while a newly-found one is still pending, all on the same request.</p>
-      <h3>Inventory</h3>
-      <ul class="doc-list">
-        <li>Every item carries a <b>cost price</b> and <b>MRP/sell price</b>, plus an optional shelf location and barcode.</li>
-        <li>Billing a part on a job's actual charges <b>automatically deducts</b> it from stock — no separate "update inventory" step to remember.</li>
-        <li>Scan a part's barcode with your phone camera to look it up or add it to a job in one tap.</li>
-        <li>Low-stock alerts email the workshop when an item runs low, so restocking doesn't happen after you've already run out.</li>
-        <li><b>Preferred vendors</b> (Settings → Preferred vendors) populate a dropdown when marking a part Ordered, so the vendor is recorded alongside cost/MRP without retyping a supplier name every time — pick "Other…" for a one-off vendor without adding it to the list.</li>
-      </ul>
-      <h3>Reserved stock</h3>
-      <p>A part promised on an open estimate isn't sold yet, but it isn't really free either. Inventory shows both numbers — <code>3 reserved · 7 free</code> — counting every part sitting on a live estimate that hasn't been billed or rejected. When you're building an estimate from inventory, the picker warns you the same way (<code>2 free of 3 — 1 reserved elsewhere</code>), so you don't quote a part that's already spoken for on another car.</p>
-      <div class="doc-note">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        <div>Reservations are worked out live from the open jobs themselves rather than kept as a running counter, so they can't drift out of sync. A rejected estimate, a cancelled job or a delivered car releases its parts automatically — there's nothing to un-reserve by hand.</div>
-      </div>
-      <div class="doc-note">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        <div>Pricing a linked parts request automatically pushes that price onto the job's Estimate — no separate "pull it into the estimate" step needed.</div>
-      </div>
-    </section>
+  <div class="card">
+    <h2 id="cookies"><span class="num">9.</span>Cookies &amp; tracking</h2>
+    <p>The marketing site and web app use only essential cookies and local storage until you say otherwise: to keep you signed in and remember preferences (theme, language, your cookie choice). <b>Analytics is off unless you accept it</b>, and you can change that any time under “Cookie settings”. We don't use advertising trackers. Full details, with every cookie listed, are in our <a href="cookies.html" style="color:var(--acc2)">Cookie Policy</a>. We also host our fonts ourselves, so your browser does not contact Google to display text. Browser local storage / IndexedDB is used by the app for offline-friendly performance, not for tracking.</p>
+    <p><strong>Language &amp; translation.</strong> Garage Pro can be viewed in English, Hindi, Marathi, Tamil, Kannada, Telugu, Bengali, Gujarati, Malayalam, Punjabi, Odia and Urdu. Emails and WhatsApp messages to customers use hand-written translations in the language saved on the customer's record. When you switch a page into another language, the text shown on that page is translated by Google Translate, which means Google receives the text on your screen; inside the workshop app we ask for your consent first, because that text can include customer names and vehicle numbers. Garage Pro does not store the translated text. The English version of this policy and of our terms is the version that governs.</p>
+    <p><strong>Online booking &amp; customer portal.</strong> If a workshop switches on online booking or shares a customer-portal link, the details a customer enters (name, phone, vehicle number, service, preferred time) and the status, photos and invoices shown on their portal page are stored for that workshop, which is the data controller. Booking and portal pages carry the workshop's branding and say "Powered by Garage Pro". Portal links are unguessable and are only shared by the workshop.</p>
+    <p><strong>Parts Exchange.</strong> Parts Exchange is optional and off by default. If a workshop switches it on, other workshops that have also switched it on can see that workshop's name, city, state or emirate, phone number and email, plus the parts it lists or requests, and can send it enquiries. Customer, job, invoice and the rest of the workshop's inventory data are never shared through it. Switching it off hides the workshop's listings and closes its open requests.</p>
+    <p><strong>Breakdown / tow requests.</strong> If a workshop switches this feature on, a person asking for help can send their name, phone number, vehicle details, a description of the problem and their <b>GPS location</b> (or an address they type) to that workshop. Their browser asks permission before sharing location, and the person can instead type where they are. The request is visible to that workshop's authorised staff (and by email to the workshop's contact address) and to the person through a private link; it is kept until the workshop deletes it. We do not use the location for anything else. The request page stores the request's reference in the person's own browser so they can follow it, and removes it when the request ends.</p>
+    <p><strong>Booking links and reminders.</strong> The link in a booking email contains an unguessable reference to that booking; anyone who holds the link can view that booking (name, vehicle, service, date and time) and, if the workshop allows it, change or cancel it. We send the customer one reminder email about a day before the appointment, using the email address given at booking, and we email the workshop and the customer when a booking is changed or cancelled through that link.</p>
+    <p><strong>Car-owner page &amp; service reminders.</strong> The QR sticker on a vehicle opens a page, behind an unguessable link, showing that vehicle's plate, make/model, and the service history kept by the workshop (dates, services, work done and mileage — never prices, the owner's name or phone number). Anyone who holds the sticker or link can open it. If a person asks for a reminder on that page, we store the email address, mileage and interval they enter, together with the vehicle and workshop, solely to send one reminder email around the due date; after it is sent no further emails are sent. They can ignore the reminder at any time or ask the workshop or us (support@garagepro.me) to delete it.</p>
+    <p><strong>Shared vehicle registry (between Garage Pro workshops).</strong> When a workshop saves a vehicle, Garage Pro also stores a registry card for that number plate containing the vehicle's details and the owner's contact details the workshop entered (name, phone numbers, email, address, and any company or tax number). Any other signed-in Garage Pro workshop can look the card up, one plate at a time, for example by scanning the vehicle's QR sticker, to fill in a booking or check-in without retyping. The registry cannot be browsed or listed, and it is not available to the public. A workshop can switch this sharing off in its Settings (Data &amp; account); it then saves only the vehicle's details, and it can also blank the owner details it shared earlier. A separate copy with <b>vehicle details only</b> (make, model, year, colour, fuel) is used to pre-fill the public booking page. Workshops must have a lawful reason, and tell their customers, before saving someone's details. If you are a vehicle owner and want your card corrected or removed, email support@garagepro.me with the plate number and we will act on it.</p>
+    <p><strong>Invoices and tax records.</strong> Invoices, estimates and credit notes are created and kept by the workshop, which is responsible for their content and for how long it must retain them. Garage Pro stores them on the workshop's behalf and does not submit them to any tax authority.</p>
+    <p><strong>Usage analytics (consent).</strong> On the marketing site, none of what follows happens unless you accept analytics; if you decline or later withdraw, we stop and delete the visitor ID.  To understand how Garage Pro is used and improve it, we collect first-party analytics. On the marketing site this is a random anonymous visitor ID (stored in your browser), your approximate location (country, region and city, derived from your IP address at the moment of the visit — the IP address itself is not stored), device, browser, language, how you arrived, and which sections and buttons you used. In the web app we record anonymous counters: which pages and features are used, how often, and for how long, per workshop. We never record the content of job cards, customer details, vehicle numbers, amounts or messages in these analytics. We don't sell this data or share it with advertisers. You can opt out by enabling your browser's "Do Not Track" setting, or by emailing us to have your workshop excluded.</p>
+  </div>
 
-    <section id="invoicing" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M9 13h6M9 17h4"/></svg></span>Invoicing &amp; payments</h2>
-      <p class="desc">Generating GST invoices, partial payments, and checkout.</p>
-      <p>Once a job's actual parts and charges are in, generating the invoice produces a proper tax-ready PDF (GST for India; a VAT tax invoice with TRN for UAE workshops — see <a href="#country-tax" style="color:var(--acc2)">Country, VAT &amp; GST</a>) — GST/HSN-SAC codes, a discount breakdown, and the amount in words — numbered sequentially (e.g. <code>INV-000123</code>) so nothing duplicates or skips.</p>
-      <h3>Checkout</h3>
-      <ul class="doc-list">
-        <li>Record the payment as cash, card, UPI, bank transfer or cheque — or split it as a <b>partial payment</b> with a balance still outstanding.</li>
-        <li>If <b>Pickup OTP</b> is switched on (Settings → Workflow extras), checkout won't release the car until the customer reads out the 4-digit code that was emailed to them. Owner/Manager can override with a blank field for walk-in edge cases.</li>
-        <li>Checking out fires the "thank you" message to the customer, containing a <b>link</b> to view and download the invoice plus a feedback link.</li>
-      </ul>
-      <div class="doc-note">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        <div>Invoices are sent as a secure link rather than a file attachment — mail clients often show an attached HTML invoice as a downloadable web page rather than a document, and the link opens cleanly on a phone.</div>
-      </div>
-      <h3>Chasing an unpaid invoice</h3>
-      <p>Any invoice that isn't fully paid gets a <b>Chase</b> button. It asks for the <b>outstanding balance only</b> — a customer who has already part-paid is never asked for the full amount again — and sends the reminder by WhatsApp or email, with the invoice link included. Whichever channel has no contact details on file is greyed out rather than silently failing.</p>
-    </section>
 
-    <section id="notifications" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.04 2a9.9 9.9 0 0 0-8.4 15.19L2 22l4.94-1.3A9.9 9.9 0 1 0 12.04 2z"/></svg></span>Email &amp; WhatsApp updates</h2>
-      <p class="desc">What sends automatically, what's manual, and how to customise the templates.</p>
-      <h3>Email</h3>
-      <p>Turned on in Settings → Customer Email Notifications, with a template style to pick from and a per-event on/off toggle. Automatic triggers: booking confirmed, estimate ready, customer approved, work started, work complete, ready for pickup, thank-you, and invoice ready.</p>
-      <h3>WhatsApp — deliberately limited to 4 moments</h3>
-      <p>Unlike email, WhatsApp only prompts automatically at points a customer genuinely expects to hear from you — anything more starts to feel spammy:</p>
-      <ul class="doc-list">
-        <li><b>Booking confirmed</b> — the moment an appointment is created or rescheduled.</li>
-        <li><b>Booking reminder</b> — a manual "Reminder" button on upcoming appointments; there's no automatic scheduler for this yet.</li>
-        <li><b>Pickup time allotted</b> — when the Service Advisor confirms a pickup date/time with the customer.</li>
-        <li><b>Thank-you + invoice</b> — one combined message at checkout, with the invoice link and a feedback link.</li>
-      </ul>
-      <p>Beyond those four, a Service Advisor can always send a WhatsApp update <b>whenever they want</b> from a job card's "WhatsApp update" button — pickup time, ready-for-pickup, the invoice, a payment reminder, or a fully custom message.</p>
-      <div class="doc-note">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        <div>Only a Service Advisor (or Owner/Manager) can send customer-facing WhatsApp messages — other roles simply don't see the button.</div>
-      </div>
-      <h3>Daily summaries to the workshop's own inbox</h3>
-      <p>The morning briefing and the end-of-day summary already appear as in-app notifications. Tick <b>Email me the daily summaries</b> (Settings → Workflow extras, or the last step of the setup wizard) and the same two digests are also emailed to the workshop address — so an owner who isn't on the floor gets the day's bookings, pending jobs and closing numbers without opening the app. The in-app versions carry on regardless.</p>
-      <div class="doc-note">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        <div>This toggle is separate from customer email notifications — you can email yourself the summaries without switching on any customer-facing email, or vice versa.</div>
-      </div>
-      <h3>Internal chat</h3>
-      <p>New messages in the team chat pop up as a banner in the corner the same way notifications do, so a message doesn't sit unread just because nobody happened to be looking at the Messages tab. Tapping the banner opens the conversation; your own messages never banner back at you.</p>
-      <div class="doc-note">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        <div>Acting on a notification — Open job, Send estimate, Reply, whatever its action button says — automatically marks it read, same as tapping "Mark seen" directly. It doesn't disappear: switch the Notifications tab's filter to "All" and it's still there for reference.</div>
-      </div>
-    </section>
+  <div class="card">
+    <h2 id="features-data"><span class="num">9a.</span>Optional features and the data they use</h2>
+    <p>Each of these is off until a workshop switches it on. We list them so you know exactly what is collected.</p>
+    <ul>
+      <li><b>Live repair feed.</b> Photos and short clips a mechanic posts to a job. They appear on that vehicle's Track page, which anyone who knows the number plate can open; the workshop can hide or delete any item.</li>
+      <li><b>Loaner cars.</b> The workshop records the borrower's name, phone, driving-licence number and expiry, and the car's condition. This stays in the workshop's records; it is not shown to anyone else and the customer's Track page shows only the car and return date.</li>
+      <li><b>Instalments.</b> The payment plan (amounts and dates) for an invoice. Garage Pro does not take payments or run credit checks; any financing partner a workshop uses handles that under its own terms and privacy policy.</li>
+      <li><b>Condition report.</b> A page the vehicle owner shares: service history, inspection findings and photos for that vehicle, never the owner's name or phone, behind an unguessable link the workshop can revoke at any time.</li>
+      <li><b>Pickup scheduling.</b> The plate, chosen day and time, and an optional collector name. The booked time slots are visible to other customers only as “taken”, with no plate or name.</li>
+      <li><b>Gift vouchers.</b> The buyer's name, email, optional phone, optional recipient name and message, and the amount. Garage Pro does not process the payment; the workshop confirms it.</li>
+      <li><b>VIN scanning.</b> The camera is used on the device to read a VIN (barcode or text); the picture is processed on the device and is not uploaded or stored. If VIN decoding is on, the VIN alone is sent to the US NHTSA vehicle database.</li>
+      <li><b>Tools &amp; equipment log.</b> Tool records and which staff member had them, kept in the workshop's own records.</li>
+      <li><b>Accounting export.</b> Creates a file on your own device. The data goes nowhere else.</li>
+    </ul>
+  </div>
 
-    <section id="tracking" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="10" r="3"/><path d="M12 2a8 8 0 0 0-8 8c0 5.4 8 12 8 12s8-6.6 8-12a8 8 0 0 0-8-8z"/></svg></span>Track Repair page</h2>
-      <p class="desc">The public status page your customers use to check progress.</p>
-      <p>A public page (<code>garagepro.me/track.html</code>) where a customer picks their workshop, enters either their <b>plate number</b> or <b>booking number</b>, and sees the car's live status plus a short history of every status change with a relative "X minutes/hours ago" timestamp.</p>
-      <ul class="doc-list">
-        <li>Every email and WhatsApp update that includes a track/status link auto-fills the plate or booking number, so the customer lands straight on their car's status — no typing required.</li>
-        <li>If damage was marked on the car at drop-off, the page shows that diagram read-only, so the customer can see exactly what was already noted when they handed the vehicle over.</li>
-        <li>The pickup OTP is never shown here. It's emailed straight to the customer — the tracking link on its own can't reveal it.</li>
-      </ul>
-      <p>Cuts the "is it done yet?" phone calls to close to zero.</p>
-    </section>
+  <div class="card">
+    <h2 id="consent-controls"><span class="num">9b.</span>Consent, minimal data and your controls</h2>
+    <ul>
+      <li><b>We ask for what we need.</b> To create an account we need your name, garage name, email and a password. Phone number and “how did you find us” are optional.</li>
+      <li><b>Consent is a clear action.</b> Forms that collect personal data have an unticked box you must tick (booking, breakdown help, service reminders, gift vouchers). Marketing email is a separate, optional, unticked box. We keep the date you agreed.</li>
+      <li><b>Withdrawing is as easy as agreeing.</b> Cookie settings (footer of the website) change your analytics choice instantly. Every automatic email to a customer has a one-click Unsubscribe link, with no login and no questions. You can cancel your subscription in two clicks (<a href="refund.html" style="color:var(--acc2)">Refund Policy</a>).</li>
+      <li><b>No tricks.</b> Buttons that accept and decline are the same size and weight; nothing is pre-ticked; there are no countdown timers, hidden fees or hard-to-find cancellation steps.</li>
+      <li><b>Your rights.</b> Email <a href="mailto:support@garagepro.me" style="color:var(--acc2)">support@garagepro.me</a> to see, correct, export or delete your data, or to object to how it is used. If you are a workshop's customer, you can also ask the workshop directly — it is the controller of your data.</li>
+    </ul>
+  </div>
 
-    <section id="feedback" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 10.5c.5 2 2.5 4 4.5 4.5"/><circle cx="12" cy="12" r="10"/></svg></span>Customer feedback</h2>
-      <p class="desc">Where feedback links go out, and where responses land — split between the Service Advisor and the workshop.</p>
-      <p>Every "thank-you + invoice" message at checkout — email and WhatsApp — includes a one-time feedback link. The customer opens it (no login) and rates two things separately: their <b>Service Advisor</b> — one star rating per criterion (Helpfulness, Communication, Professionalism, Timeliness by default, editable in Settings → Feedback criteria) plus an optional written review — and the <b>workshop overall</b>, a single star rating and comment. The Service Advisor section only appears if the job actually had one assigned (i.e. an estimate was sent).</p>
-      <h3>Who sees what</h3>
-      <ul class="doc-list">
-        <li><span class="role-tag">Owner</span> / <span class="role-tag">Manager</span> see everything: the full workshop rating and every review, plus every Service Advisor's feedback grouped and sorted by average rating.</li>
-        <li>Each <span class="role-tag">Service Advisor</span> sees only their <i>own</i> reviews and per-criterion averages — not the workshop's overall rating, and not any other advisor's feedback.</li>
-      </ul>
-      <div class="doc-note">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        <div>Each link is tied to that one visit and can only be submitted once — enforced server-side, not just hidden in the page, so it can't be replayed.</div>
-      </div>
-    </section>
+  <div class="card">
+    <h2 id="children"><span class="num">10.</span>Children's data</h2>
+    <p>Garage Pro is a business tool intended for workshop owners and staff. It's not directed at children, and we don't knowingly collect data from anyone under 18.</p>
+  </div>
 
-    <section id="insurance" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 6v6c0 5 4 9 9 10 5-1 9-5 9-10V6l-9-4z"/></svg></span>Insurance claims</h2>
-      <p class="desc">Tracking a claim end to end and generating the report.</p>
-      <p>Mark a job as an insurance case from its Insurance section, and it carries its own set of fields alongside the normal repair workflow:</p>
-      <ul class="doc-list">
-        <li>Insurer name, claim number, and policy number</li>
-        <li>Surveyor name and approval status (Pending / Approved / Partial / Rejected)</li>
-        <li>Approved amount, plus free-text notes</li>
-      </ul>
-      <p>When it's time to submit to the insurer, generate a one-click PDF report that pulls in the job's photos and inspection findings — built for exactly this purpose, alongside the normal customer invoice.</p>
-    </section>
+  <div class="card">
+    <h2 id="changes"><span class="num">11.</span>Changes to this policy</h2>
+    <p>We may update this policy from time to time. Material changes will be reflected by updating the "Last updated" date above; continued use of the Service after a change means you accept the revised policy.</p>
+  </div>
 
-    <section id="multi-branch" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>Multi-branch chains</h2>
-      <p class="desc">Linking branches and reading the roll-up dashboard.</p>
-      <p>On the Chain plan, each branch keeps its own independent login and day-to-day data — its own bays, jobs, and workers — but is linked to a parent account.</p>
-      <ul class="doc-list">
-        <li>A branch's subscription inherits from its chain parent, so you manage billing once at the top instead of per-location.</li>
-        <li>The parent account gets a <b>roll-up dashboard</b>: bays, revenue, and jobs across every branch in one view, so you can compare locations at a glance without logging into each one separately.</li>
-        <li>Unlinking a branch is non-destructive — it keeps working independently, only the roll-up relationship is removed.</li>
-        <li>A Chain account supports up to <b>5 branches</b>. If you need more than that, email <a href="mailto:support@garagepro.me" style="color:var(--acc2)">support@garagepro.me</a> and we'll sort out an arrangement.</li>
-      </ul>
-      <h3>HQ mode</h3>
-      <p>The moment a parent account has at least one branch registered to it, signing in to the app puts it in <b>HQ mode</b>: just two tabs, <b>Reports</b> and <b>Feedback</b>, both filterable by branch or shown as a combined total.</p>
-      <p>This is deliberate. Head office shouldn't be assigning technicians or checking cars out at a location it isn't standing in — that's the branch manager's job, and two people editing the same job card from different cities is how data gets mangled. HQ gets oversight; branches keep operations.</p>
-      <div class="doc-note">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        <div>If you run a workshop from the parent account <i>and</i> want branch oversight, register the workshop as its own branch rather than operating out of the parent login — otherwise the parent flips to HQ mode and hides its day-to-day tabs.</div>
-      </div>
-    </section>
+  <div class="card">
+    <h2 id="contact"><span class="num">12.</span>Contact us</h2>
+    <p>Questions about this policy or your data? Reach us at <a href="mailto:support@garagepro.me" style="color:var(--acc2);font-weight:600">support@garagepro.me</a>.</p>
+  </div>
 
-    <section id="reports" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 4 4 5-5"/></svg></span>Reports &amp; analytics</h2>
-      <p class="desc">Reading the numbers — revenue, jobs, inventory, and per-worker performance.</p>
-      <p>The Reports tab turns the data you're already entering into a picture of how the workshop is actually running:</p>
-      <ul class="doc-list">
-        <li>Revenue trends over a date range you pick</li>
-        <li>Jobs completed and average turnaround</li>
-        <li>Inventory usage — what's moving, what's sitting</li>
-        <li>Per-mechanic performance</li>
-      </ul>
-      <p>A morning briefing and an end-of-day closing summary — today's bookings, pending jobs, and the day's numbers — appear as in-app notifications, and can also be emailed to the workshop address by ticking <b>Email me the daily summaries</b> in Settings (see <a href="#notifications" style="color:var(--acc2)">Email &amp; WhatsApp updates</a>).</p>
-    </section>
-
-    <section id="workload" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7" r="4"/><path d="M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/><path d="M21 21v-2a4 4 0 0 0-3-3.87"/></svg></span>Technician workload</h2>
-      <p class="desc">Who's holding what, right now.</p>
-      <p>Available to the Floor Manager and owner/manager roles, this is a live roster rather than a date-ranged report — each active technician alongside how many cars are currently assigned to them (any status except Delivered or Cancelled counts against their load). Tap a technician to expand their current job list, or jump straight into a job card from there. Jobs with no technician assigned yet are broken out separately at the bottom, so nothing gets missed when handing out work.</p>
-      <p>Same view is available in the Garage Pro mobile app, under <b>Tech Workload</b> in the sidebar.</p>
-    </section>
-
-        <section id="country-tax" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg></span>Country, tax &amp; invoices</h2>
-      <p class="desc">Run Garage Pro as a workshop in India, the UAE, Qatar, the USA or Pakistan.</p>
-      <p>Every workshop has a <b>country</b>, chosen at setup and changeable any time in <b>Settings → Workshop info</b>. The country sets the currency, the tax name and default rate, the tax-ID fields, the region list, phone formats, number plates, vehicle make/model lists and the invoice layout. Existing workshops are <b>India</b> unless you change it, and nothing from another country ever shows on screen.</p>
-      <h3>India — GST</h3>
-      <ul class="doc-list">
-        <li>₹, GST (18% default), GSTIN, HSN/SAC codes, <b>CGST + SGST</b> within your state and <b>IGST</b> between states (place of supply decides), per-part GST rates, SAC 9987 on labour, reverse-charge line.</li>
-        <li>Setting "Charge GST on labour?" — repair labour is normally taxable; new workshops default to Yes.</li>
-      </ul>
-      <h3>United Arab Emirates — VAT</h3>
-      <ul class="doc-list">
-        <li>AED with fils, 5% VAT, 15-digit TRN, emirates, "Tax Invoice" layout with VAT per line, amount in words, Arabic title, and an XML e-invoice file for an accredited service provider.</li>
-        <li>"VAT registered?" — if off, invoices read "Invoice" with no VAT.</li>
-      </ul>
-      <h3>Qatar</h3>
-      <ul class="doc-list">
-        <li>QAR with dirhams (two decimals), Qatari municipalities, 8-digit +974 phone numbers, Commercial Registration (CR) number, plain numeric plates and the Gulf vehicle list. Arabic is available for customer messages and bilingual invoices.</li>
-        <li><b>No VAT today:</b> Qatar does not currently charge VAT or sales tax on workshop services, so the default rate is 0% and invoices are titled "Invoice" with Subtotal and Total. If the law changes you can enter a rate in Settings and the VAT lines appear.</li>
-      </ul>
-      <h3>United States — sales tax</h3>
-      <ul class="doc-list">
-        <li>$ with cents, state list, EIN (optional). There is <b>no single US rate</b>: set your combined state + local rate in Settings (default 0%, and the print-preview warns while it is 0). Parts are taxed at your rate; labour only if you switch on "Charge sales tax on labour?" — many states do not tax separately stated labour, some do.</li>
-        <li>Mark a customer <b>tax-exempt</b> (with their resale / exemption certificate number) and their invoices carry no tax and show the certificate.</li>
-        <li>Invoices are titled "Invoice" with parts, labour, subtotal, sales tax and total clearly separated.</li>
-      </ul>
-      <h3>Pakistan — sales tax</h3>
-      <ul class="doc-list">
-        <li>Rs, provinces, <b>STRN</b> and <b>NTN</b>. Goods (parts) are taxed at the federal rate (default 18%); workshop services at your <b>province's</b> rate (a suggestion is filled in when you pick a province — confirm it with FBR / PRA / SRB / KPRA / BRA, as rates change each Finance Act).</li>
-        <li>Registered businesses print a "Sales Tax Invoice" with STRN, NTN and the buyer's registration number; unregistered ones print "Invoice" with no tax. Urdu bilingual printouts are available.</li>
-      </ul>
-      <h3>All countries</h3>
-      <ul class="doc-list">
-        <li><b>Credit notes</b> — the CN button on an invoice issues a numbered credit note naming the original invoice and reason (the original is never edited).</li>
-        <li><b>Check before you print</b> — a yellow box (screen only, never printed or sent to customers) lists anything still missing for your country.</li>
-        <li><b>Bilingual invoices</b> — English + Arabic, Hindi or Urdu side by side (Settings → Workshop info).</li>
-      </ul>
-      <h3>Changing country</h3>
-      <ol class="doc-steps">
-        <li>Open <b>Settings → Workshop info</b> and choose the new country; currency, tax and region list switch for you to review.</li>
-        <li>Re-enter your tax ID and pick your state / province / emirate, check the tax rates.</li>
-        <li><b>Save.</b> The app reloads. Existing invoices keep the country, currency and tax they were issued with.</li>
-      </ol>
-      <div class="doc-note">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        <div>Garage Pro prints the layouts each country normally expects and warns you about gaps, but tax rules differ by state or province and change — you are responsible for your rates and for what you issue. Ask your accountant to approve a sample invoice. Garage Pro is software, not tax advice.</div>
-      </div>
-    </section>
-
-    <section id="online-booking" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg></span>Online booking page</h2>
-      <p class="desc">A public page where customers book a slot without calling.</p>
-      <p>Turn it on in <b>Settings → Online booking</b>. You get a permanent link (<code>garagepro.me/book/your-name</code>) that never changes, so you can put it on your own website, Google profile or Instagram bio.</p>
-      <ul class="doc-list">
-        <li><b>Opening hours, breaks and blocked dates</b> — customers only see slots you can actually take; mark holidays or busy days as blocked.</li>
-        <li><b>Services, slot length, notice time and how far ahead</b> customers can book are all yours to set.</li>
-        <li>The page shows <b>your logo, name and colours</b>, with a small "Powered by Garage Pro" line.</li>
-        <li>Customers enter their vehicle with the same make / model / year list the app uses, plus colour, fuel and VIN; the <b>email address is required</b> so a confirmation can be sent.</li>
-        <li>Requests land in an <b>inbox</b> in the app. Accept or decline each one — accepting creates the appointment and emails the customer in their language.</li>
-        <li><b>Reschedule / cancel link</b> (optional, and only available while online booking is on): customers get a "Change or cancel your booking" link in their booking emails. They can cancel, or move the slot once, up to the number of hours you set before the appointment; after that the page tells them to phone you. Your app applies the change to the appointment automatically (and emails you if no app is open), and the customer gets a confirmation.</li>
-        <li><b>24-hour reminder</b>: each customer with an email address gets one reminder about a day before the appointment, with an "Add to calendar" file. Switch it off in Settings → Customer email notifications → "24-hour appointment reminder".</li>
-        <li>Switch the page off at any time; the link then shows a polite "not taking online bookings" message. There is no limit on bookings.</li>
-      </ul>
-      <div class="doc-note">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        <div>Because the page is public, anyone with the link can submit a request. Nothing is booked until you accept it.</div>
-      </div>
-    </section>
-
-    <section id="portal" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg></span>Customer portal</h2>
-      <p class="desc">"Track my car" — one personal page per customer.</p>
-      <p>Go to <b>Customers</b> and press <b>Portal link</b> on the customer's row. The customer gets a private link showing their cars currently in the workshop (with the stage and photos you've marked as shareable), estimates waiting for approval, invoices, and their service history. The page is branded with your workshop, shows amounts in your currency, and needs no login — the link itself is the key, so share it only with that customer.</p>
-
-    </section>
-
-    <section id="scan-packages" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg></span>Barcode scanning &amp; job packages</h2>
-      <p class="desc">Faster stock handling and one-tap service bundles.</p>
-      <h3>Scan station</h3>
-      <p>On the <b>Inventory</b> tab use <b>Scan in</b> (receive stock) or <b>Stock count</b>; on a job card use <b>Scan</b> next to the estimate's parts list. Point your phone camera — or a USB barcode scanner — at a part and each scan is added in one go. Barcodes the app doesn't know offer to create the item.</p>
-      <h3>Job packages</h3>
-      <p>A package is a saved bundle of parts and services — "Full service", "Brake overhaul" — with a fixed price. Create them in <b>Settings → Job packages</b>, or open a finished job card and use <b>Save as package</b>. When quoting, pick the package and every line is added in one tap.</p>
-
-    </section>
-
-    <section id="fleet" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg></span>Fleet accounts</h2>
-      <p class="desc">Corporate customers with several vehicles, credit terms and monthly statements.</p>
-      <p>Mark a customer as a <b>fleet / corporate</b> account to attach their vehicles, an approver who must OK estimates, a credit limit and payment terms. The <b>fleet dashboard</b> shows every vehicle's status and spend; <b>monthly statements</b> list the period's invoices, brought-forward balance and amount due (with your tax ID and the customer's), and can be sent by email or WhatsApp. Set a customer's <b>message language</b> and everything automated goes out in it.</p>
-
-    </section>
-
-    <section id="parts-exchange" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg></span>Parts Exchange</h2>
-      <p class="desc">Borrow or sell parts between nearby Garage Pro workshops.</p>
-      <p>A parts shortage costs days. Parts Exchange lets participating workshops list surplus stock, post urgent needs, and request items from each other.</p>
-      <h3>It is off by default — and fully optional</h3>
-      <p>Switch it on or off at <b>Settings → Parts Exchange</b> (Owners and Managers). While it is off, the <b>Parts Exchange</b> tab is hidden and nothing about your workshop is visible to anyone. Switching it off again pauses all your listings, closes your open needs and removes the tab. You need your <b>city</b> filled in under Workshop info so nearby workshops can be matched.</p>
-      <h3>What other workshops can see</h3>
-      <ul class="doc-list">
-        <li>Your workshop name, city, state/emirate, phone and email, and the parts you choose to list.</li>
-        <li>They <b>cannot</b> see your customers, jobs, invoices, prices you paid, or the rest of your inventory.</li>
-      </ul>
-      <h3>Using it</h3>
-      <ol class="doc-steps">
-        <li><b>List a part</b> — pick it from your inventory (or type it), set quantity, price (0 = "ask"), condition and what it fits.</li>
-        <li><b>Browse</b> other workshops' parts — the same city comes first, then the same state/emirate. Search by name, part number or workshop.</li>
-        <li><b>Request</b> a part (or tap <b>I have this</b> on someone's urgent need). The other workshop gets an alert, an email, and you can message them on WhatsApp straight away.</li>
-        <li>They <b>accept or decline</b>. When the part changes hands they tap <b>Mark handed over</b> — their listing and inventory reduce automatically — and you tap <b>Add to my stock</b>.</li>
-      </ol>
-      <div class="doc-note">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        <div>Parts Exchange connects workshops — you agree price, payment and collection between yourselves. Garage Pro does not take payment or hold stock. By default only owners, managers and the parts department can use it; you can change that for any role under Settings → Role permissions (tick <b>Parts Exchange</b>).</div>
-      </div>
-    </section>
-
-    <section id="extras" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 12h8M12 8v8"/></svg></span>Live feed, loaner cars &amp; instalments</h2>
-      <p class="desc">Three optional customer-facing features. Switch each on at <b>Settings → Customer extras</b>; all are off by default.</p>
-      <ul class="doc-list">
-        <li><b>Live repair feed.</b> On a job card, tap <b>Live feed</b> to post photos or short clips with a caption ("cracked front bracket"). The customer sees them on the Track page, newest first. Tick <b>needs the customer's decision</b> on anything that involves extra cost; it is shown with a clear tag, and nothing extra should be done until they approve it. You can hide or delete any item. Anyone who knows the number plate can open the Track page, so don't post anything you wouldn't show the customer.</li>
-        <li><b>Loaner cars.</b> A <b>Loaner cars</b> tab (give it to roles under <b>Role permissions</b>) holds your fleet. <b>Hand out</b> records the customer, driving licence, odometer, fuel, deposit and condition, and prints an agreement to sign; <b>Return</b> records the odometer, fuel and any damage and works out the charge. Overdue loans and expiring insurance are flagged, and the customer sees their courtesy car and return date on the Track page. Optionally, customers can tick a courtesy-car request on the online booking page.</li>
-        <li><b>Pay in instalments.</b> On an unpaid invoice tap <b>Instalments</b> to split the balance into 3 or 6 payments (or the options you set), with an optional deposit. Record each payment as it arrives; the invoice moves to Partial and then Paid automatically, and the customer sees their plan on the Track page. To be paid upfront, add a financing partner's checkout link in settings, then use <b>Financing link</b> to send it and <b>Partner paid</b> when the partner has paid you.</li>
-      </ul>
-      <div class="doc-note">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        <div>Garage Pro does not lend money, run credit checks or hold funds. In-house plans are simply you tracking payments you agreed with your customer; financing is provided by the partner under its own terms. Rules on credit, fees, insurance and licence checks differ by country, so check yours before offering any of this.</div>
-      </div>
-    </section>
-
-    <section id="more" class="section-card">
-      <h2>Scanning, tools, condition reports, pickups, gift vouchers &amp; accounting export</h2>
-      <p class="desc">Optional features, switched on at <b>Settings → More features</b> (off by default). Pickups and Gift vouchers are tabs you can give to specific roles under <b>Role permissions</b>.</p>
-      <ul class="doc-list">
-        <li><b>Scan a VIN or plate.</b> On the booking form, <b>Scan VIN</b> reads a VIN <u>barcode</u> or <u>printed/etched text</u> with the same camera view (it also takes a photo). A read VIN with a matching check digit is filled in straight away; otherwise you confirm it first. If the VIN can be decoded (and <b>Decode VINs after scanning</b> is on in Settings → More features), make, model, year, variant and fuel are filled in — matched to your vehicle database — plus colour and variant from your own records if the car has been here before. If it can't be decoded, only the VIN is filled in. <b>Scan plate</b> first asks for the state / emirate. It then finds each character on the plate, ignores the small emirate name, Arabic text and stickers, reads the characters, and fits them to that region's own layout (for example a Dubai letter code + number, an Abu Dhabi or Sharjah number code + number, an Indian state + district + series + number, a BH-series plate, Qatari numbers, Pakistani letters + numbers); you always confirm the result, and it tells you which layout it matched. Decoding uses the free US NHTSA database: strong for US-market cars, partial for others, and it never knows colour.</li>
-        <li><b>Tools &amp; equipment.</b> A tab (switch on in More features; give it to roles in Role permissions) listing each tool: who has it, check-out and return, calibration due dates (diagnostic gear, torque wrenches), service reminders (lifts, compressors), history, and printable QR labels you can scan to check a tool out. Overdue items show on the tab's badge.</li>
-        <li><b>Condition report.</b> On a customer's service history, <b>Condition report for this car</b> makes a shareable page — service history, latest inspection and photos — marked “verified by your workshop”. Choose what to include (amounts are off by default), then copy the link or share it on WhatsApp; the owner can save it as a PDF. Revoke any link at any time. The owner's name and phone are never included.</li>
-        <li><b>Pickup scheduling.</b> Set your collection hours, slot length and cars per slot. When a job is <b>Ready for Pickup</b>, the customer's Track page shows “choose a pickup time”. Their choice appears in the <b>Pickups</b> tab with a sound; mark it <b>Collected</b> when they arrive.</li>
-        <li><b>Gift vouchers.</b> Share your order link (<code>garagepro.me/gift.html?w=your-name</code>). The buyer picks an amount and sees your payment instructions; you receive the order in the <b>Gift vouchers</b> tab, tick <b>Payment received</b> and the voucher gets a code (sent by WhatsApp or printed). To redeem, enter the code; the amount is recorded as a payment on the invoice (method: gift voucher) and the balance goes down. You can also sell a voucher at the counter.</li>
-        <li><b>Accounting export.</b> On the <b>Invoices</b> page, <b>Export for accounting</b> downloads invoices for a date range as CSV, Tally XML, Zoho Books CSV or QuickBooks Online CSV, or a payments-received CSV. Estimates and cancelled invoices are left out. Try a few invoices first and have your accountant check the first import.</li>
-        <li><b>Parts requests and concerns.</b> Every part on a parts request can be tied to the customer concern it is for (including concerns from the booking), or a new concern can be created on the spot. The link stays after the part is ordered or received, shows on the job card under that concern, and <b>Open job card</b> jumps from a request straight to its job.</li>
-      </ul>
-    </section>
-
-    <section id="gp2" class="section-card">
-      <h2>Pay link, warranty tracker, e-invoicing &amp; offline mode</h2>
-      <p class="desc">Set these up in <b>Settings → Payments, warranty &amp; e-invoicing</b>.</p>
-      <ul class="doc-list">
-        <li><b>Pay-online link.</b> Paste a payment link from Razorpay, Stripe, Telr, PayTabs or a UPI link. Customers who open an invoice link you sent see a “Pay online” button while a balance is due. Switch it off, or leave the link empty, and nothing is shown. In the link you can write <code>{amount}</code>, <code>{invoice}</code> and <code>{currency}</code>; they are filled in per invoice. Garage Pro does not handle the money: mark the invoice paid as usual when it arrives (the customer's page then shows “Paid”).</li>
-        <li><b>Warranty tracker.</b> Every part and the labour on an issued invoice get a warranty period (default 6 months on parts, 3 on labour — change it in Settings; set 0 for none). Open the <b>Warranty</b> tab and type a plate, name, phone or invoice number to see what is still covered. <b>Raise claim</b> records the fault; claims on parts are grouped by supplier under <b>Supplier claims</b>, with a message ready to copy, WhatsApp or email. Edit the length or supplier of any record, or add one by hand.</li>
-        <li><b>E-invoicing (India).</b> Shown for B2B invoices when switched on (or when you said your turnover is above ₹5 crore). <b>e-Inv</b> checks that nothing is missing, then downloads the e-invoice file (NIC schema 1.1) to upload on the Invoice Registration Portal or give to your GSP. Paste the IRN, Ack no., Ack date and signed QR text back and they print on the invoice. Garage Pro does not connect to the government portal itself. <b>UAE:</b> the <b>XML</b> button gives your Accredited Service Provider a PINT-AE style file. Ask your accountant which rules and dates apply to you.</li>
-        <li><b>Offline mode.</b> The app keeps working when the Wi-Fi drops: open it once while online, and it stays available. Everything you save is kept on the device and syncs by itself when the connection returns (a bar at the bottom shows what is waiting). Photos taken offline upload later. Sending WhatsApp or email, signing in for the first time and anything that needs the server still need a connection. If the app ever misbehaves, open it once with <code>?nosw=1</code> at the end of the address to switch the offline copy off.</li>
-        
-      </ul>
-    </section>
-
-    <section id="settings-sections" class="section-card">
-      <h2>Finding a setting</h2>
-      <p class="desc">Settings opens on seven sections: <b>Workshop profile</b>, <b>Workshop management</b>, <b>Team &amp; access</b>, <b>Customer messages</b>, <b>Billing, payments &amp; tax</b>, <b>Extra features</b> and <b>Data &amp; account</b>. Click one to see its settings; use the buttons at the top to switch, or <b>All settings</b> to go back.</p>
-    </section>
-
-    <section id="report-problem" class="section-card">
-      <h2>Report a problem and What's new</h2>
-      <p class="desc">In the menu at the bottom left, <b>Report a problem</b> sends us a message with the page you were on, your device and the latest error messages (you can see exactly what is sent first). <b>What's new</b> lists recent updates; a dot shows when there is something you haven't read.</p>
-    </section>
-
-    <section id="money-and-followups" class="section-card">
-      <h2>Estimate reminders, repeat repairs, profit, cash, purchase orders and backup</h2>
-      <p class="desc"><b>Unanswered estimates.</b> After 1 day (you can choose 2 or 3) a customer who hasn't replied gets one reminder e-mail with the approval link, and the service advisor is notified. It is sent while Garage Pro is open on a device, only for estimates sent in the last 7 days, and not to people who unsubscribed. The dashboard lists them with a WhatsApp button. Switch it off in Settings → Customer messages.</p>
-      <p class="desc"><b>Repeat repairs.</b> If the same car is back within 30 days (adjustable) with a similar complaint, the job card shows a warning with the earlier job and its mechanic, the job list shows “Repeat?”, and the advisor is told. It compares the words in the complaints, so judge each one yourself and press <b>Not a repeat</b> to clear it.</p>
-      <p class="desc"><b>Profit &amp; cash</b> (owner and manager). Profit per job is what you billed before tax, less credit notes, parts at cost and outside work. Add rent, wages and bills under <b>Expenses</b> (one-off or monthly) for a monthly net figure. Parts with no cost price are flagged. <b>Cash close-out</b> compares what you count with the payments recorded that day, less cash you paid out.</p>
-      <p class="desc"><b>Purchase orders.</b> Draft orders from low stock, send them on WhatsApp, <b>Receive</b> to add the stock and update cost prices, and record payments to see what you still owe each supplier.</p>
-      <p class="desc"><b>Full backup</b> (Settings → Data &amp; account, owner only) downloads one file with your records. Staff PINs and access keys are left out. It is a copy for safekeeping; there is no one-click restore.</p>
-    </section>
-
-    <section id="admin-tools" class="section-card">
-      <h2>Approvals, merging customers, auto-lock, closed days, reminders</h2>
-      <p class="desc"><b>Owner approvals.</b> Unless the owner turns it off in Settings → Team &amp; access, anyone other than the owner needs the <b>owner PIN</b> to delete an invoice, change a paid invoice, change a stock count or issue a credit note. For deleting an invoice, changing a stock count and credit notes they can instead <b>send it to the owner's inbox</b> (Approvals tab, and a card on the owner's dashboard). Every PIN approval and decision is written to the audit log. Five wrong PINs lock the prompt for 30 seconds.</p>
-      <p class="desc"><b>Merge duplicates.</b> On the Customers page, <b>Find duplicates</b> lists customers who share a phone number, a car plate or a name. Pick the one to keep and Merge: cars, jobs, bookings and invoices move across, and you can undo straight afterwards. <b>Not the same</b> hides a pair you know is different.</p>
-      <p class="desc"><b>Auto-lock.</b> Settings → Team &amp; access: after the chosen minutes with no touch or key press, the app returns to the PIN screen (not while the job board is open full-screen).</p>
-      <p class="desc"><b>Holidays &amp; closed days.</b> Settings → Workshop management: add a day or a range with a reason. Online booking stops offering those days and the Track Repair page shows a closed notice.</p>
-      <p class="desc"><b>Shortcuts and quick add.</b> The round <b>+</b> button (bottom right) starts a walk-in, appointment, customer, part request or reminder. On a keyboard (when not typing): <kbd>N</kbd> walk-in, <kbd>A</kbd> appointment, <kbd>C</kbd> customer, <kbd>P</kbd> part request, <kbd>R</kbd> reminder, <kbd>/</kbd> search, <kbd>?</kbd> list.</p>
-      <p class="desc"><b>Reminders</b> are small to-dos for the team, optionally tied to a job or customer (the job card has a “Remind me” button). Due ones show on the dashboard. <b>Setup checklist</b>: owners and managers see a progress card on the dashboard until logo, details, tax number, a team member, stock, a customer, online booking and a first job are done (you can skip optional ones or hide it).</p>
-    </section>
-
-    <section id="web-board" class="section-card">
-      <h2>Job board on a TV (garagepro.me/jobboard)</h2>
-      <p class="desc">In the app, open <b>Job board</b> and press <b>Get a code</b>. On the TV's browser go to <b>garagepro.me/jobboard</b> and type the code; the board appears with no sign-in and refreshes by itself. The app publishes the board, so keep Garage Pro open on one computer in the workshop. Customer names are hidden unless you tick the option. Anyone with the code can see the plates and jobs on the board: press <b>New code</b> to cut off a screen at once, or <b>Turn off</b> to stop sharing.</p>
-    </section>
-
-    <section id="job-history" class="section-card">
-      <h2>Job history, outside work, part labels and support access</h2>
-      <p class="desc"><b>History &amp; timeline</b> (button on every job row and inside the job card) lists everything that happened to a car with the time and who did it: check-in, each status change, estimate sent and approved, parts ordered and arrived, outside work, payments and hand-over. Copy it, send it on WhatsApp or print it when a customer asks. Status changes and payments are recorded with times from the day you start using this version; older jobs show what the tracking page remembered.</p>
-      <p class="desc"><b>Outside work</b> tracks jobs sent to specialists (denting, AC, machining): who has the car part, what they charge, the due date, and your markup (default 20%, editable per job). <b>Add to estimate</b> or <b>Add to bill</b> puts it on the customer's paperwork with only the description and your price, never the specialist or your cost. Overdue items show a red count on the tab.</p>
-      <p class="desc"><b>Print labels</b> (Inventory page) prints barcode stickers for parts, up to 65 per A4 sheet. Parts without a barcode get one automatically; scanning it finds the part anywhere barcodes are scanned.</p>
-      <p class="desc"><b>Support access</b> (Settings → Data &amp; account, owner only): switch it on for 24 hours to 7 days and the Garage Pro team can <i>look at</i> your jobs, bookings, customers, invoices and stock, read-only. It turns off by itself or when you press Stop, and the list below the switch shows every time we looked. Admins also see an in-app banner for notices such as planned maintenance; you can dismiss it.</p>
-    </section>
-
-    <section id="service-plans" class="section-card">
-      <h2>Service plans</h2>
-      <p class="desc">On the <b>Service plans</b> tab, describe what you sell under <b>Plans &amp; prices</b> (visits, months, price), then <b>Sell a plan</b> to a customer and car; it can create the invoice. <b>Use a visit</b> counts one off and can link a job card (don't charge again for included work). <b>Visit due</b> lists members whose next visit is within 14 days; send a reminder by WhatsApp, email or copy. Reminders are sent when you press the button, not automatically. Opening a member's job card shows their remaining visits.</p>
-    </section>
-
-    <section id="job-board" class="section-card">
-      <h2>Big-screen job board</h2>
-      <p class="desc">Open the <b>Job board</b> tab and press <b>Open the big screen</b>, or add <code>?board=1</code> to the app's address on the TV. It shows each bay, who is working on the car, and cars waiting for approval, waiting for parts, washing or ready, and queued. Customer names are hidden unless you tick the box on that device. The TV is signed in to your app and <b>Exit</b> returns to it, so use a staff login with limited permissions and keep keyboards away from visitors.</p>
-    </section>
-
-    <section id="stocker" class="section-card">
-      <h2>Stocker mode</h2>
-      <p class="desc">A shelf is the <b>location</b> on an inventory item. On the <b>Stocker</b> tab press <b>Print shelf stickers</b> (print at 100% scale). Scan a sticker with a barcode scanner or the camera to see each item on that shelf and its quantity. Use <b>Move</b> or <b>Put an item on this shelf</b> to reorganise; <b>New shelf</b> makes one before anything is on it. Renaming a shelf needs a new sticker.</p>
-    </section>
-
-    <section id="online-pickup-time" class="section-card">
-      <h2>Letting the customer pick the pickup time</h2>
-      <p class="desc">In <b>Inform client</b>, assign the wash and press <b>Let the customer pick a time online</b> (no date or time needed). Send the link by WhatsApp, email or copy. The customer chooses a slot on their Track page; it is filled in on the job card, shown in the <b>Pickups</b> tab, and the service advisor and wash worker are notified. Needs <b>Pickup scheduling</b> switched on under Settings → Extra features.</p>
-    </section>
-
-    <section id="part-quantity" class="section-card">
-      <h2>Changing a requested quantity</h2>
-      <p class="desc">Open a parts request and type a new number beside the part. The parts department, service advisor, owner and manager can change Pending or Ordered lines; whoever raised the request can change it while it is Pending. Received and cancelled lines are locked. If the job's estimate still shows the old quantity, it is updated too and goes back to the customer as Pending.</p>
-    </section>
-
-    <section id="already-in-inventory" class="section-card">
-      <h2>Parts you already stock</h2>
-      <p class="desc">In <b>Manage Requests</b>, open a request. If your inventory has a part with the same name, that item shows <b>Already in inventory</b>. Choose the stock item (if you buy it from more than one vendor), then either <b>Mark as in inventory</b>, which leaves stock numbers unchanged, or <b>Add to stock &amp; mark as there</b>, which adds the quantity you enter. Either way the item shows as received on the request. <b>Undo</b> returns it to Pending but does not remove stock you added.</p>
-    </section>
-
-    <section id="labour-from-parts" class="section-card">
-      <h2>Adding labour to an estimate</h2>
-      <p class="desc">Add labour on the job card, or without leaving a parts request: open the request (or <b>Review estimate</b>) and fill in <b>Labour on the estimate</b>. Both places edit the same lines. The parts department, service advisor, owner and manager can add, re-price or remove lines; only the service advisor, owner or manager can send the estimate. Changing the price of a line already sent puts it back to Pending until the customer approves the updated estimate.</p>
-    </section>
-
-    <section id="signatures" class="section-card">
-      <h2>Signatures</h2>
-      <ul class="doc-list">
-        <li><b>Estimate approval.</b> A customer approving any item on the approval link must draw a signature and tick the confirmation box before they can submit. Declining everything needs no signature. The signature prints on the estimate and invoice.</li>
-        <li><b>Check-out.</b> The person collecting the car enters their name and signs, and the staff member handing it over signs too. If the pickup code is switched on, the customer's code is also needed (an owner or manager can override it as before). Both signatures print on the invoice. A car can only be marked <b>Delivered</b> through <b>Check out</b>.</li>
-        <li><b>Saved staff signatures.</b> A saved signature is added automatically. Without one, the staff member draws it and is asked whether to keep it; if not, they draw it every time. Add, replace or remove saved signatures on the <b>Workers</b> tab. Changing one never alters earlier invoices.</li>
-      </ul>
-    </section>
-
-    <section id="printing" class="section-card">
-      <h2>Printing job cards</h2>
-      <p class="desc">One button prints everything recorded on the job.</p>
-      <ul class="doc-list">
-        <li>Customer concerns and the parts requested for each, intake and existing damage, inspection findings, estimate by concern, estimate lines, parts used, labour, parts requests, insurance details and photos — plus blank lines for handwritten findings.</li>
-        <li><b>Prices follow who prints.</b> A mechanic (or any role without finance access) gets a workshop copy with <b>parts and quantities only — no prices</b>. Owner, manager, floor manager, service advisor and the parts department get prices and totals too.</li>
-        <li><b>Booklet.</b> If the job has a lot on it, the print window switches to a booklet layout (A5 pages, padded to a multiple of 4). Choose <b>2 pages per sheet</b>, double-sided, flip on short edge in the print dialog, then fold. You can switch between single sheets and booklet at the top of the print window.</li>
-      </ul>
-    </section>
-
-    <section id="privacy-controls" class="section-card">
-      <h2>Privacy, unsubscribe &amp; cancelling</h2>
-      <ul class="doc-list">
-        <li><b>Consent boxes.</b> Booking, breakdown-help, service-reminder and gift-voucher forms have an unticked consent box the customer must tick; the booking page only remembers their details on that device if they tick “Remember my details”.</li>
-        <li><b>Unsubscribe.</b> Every automatic email to a customer carries a one-click Unsubscribe link. Once used, the customer is marked as opted out and automatic emails stop (emails you send on purpose, like an invoice you choose to email, still go).</li>
-        <li><b>Usage statistics.</b> Settings → More features has a switch for the anonymous usage statistics the app sends to Garage Pro.</li>
-        <li><b>Cancel and refunds.</b> Cancel any time from Settings → Subscription (billing portal, or email). See the <a href="refund.html">Refund Policy</a>, <a href="cookies.html">Cookie Policy</a> and <a href="privacy.html">Privacy Policy</a>.</li>
-      </ul>
-    </section>
-
-    <section id="breakdown" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg></span>Breakdown / tow requests</h2>
-      <p class="desc">For workshops that send out a tow or recovery truck.</p>
-      <p>Switch it on at <b>Settings → Breakdown / tow requests</b> (off by default). Customers open your link (<code>garagepro.me/help/your-name</code>), say what has happened and share their GPS location; you set the call-back promise (for example 15 minutes) and a service-area note.</p>
-      <ul class="doc-list">
-        <li>A <b>Breakdown / Tow</b> tab appears in the sidebar — only while the feature is on, and only for roles allowed it. Tick it for a role under <b>Settings → Role permissions</b> (for example a custom role called "Tow driver"). By default the owner, manager, service advisor, floor manager and receptionist see it; the parts department does not.</li>
-        <li>New requests appear instantly with a sound. Each card has Open map, Navigate, WhatsApp, "I called them", and a timer for the call-back promise.</li>
-        <li><b>Accept</b> lets you pick the driver, set an ETA and add a message; then mark <b>On the way → Arrived → Completed</b>, or decline / cancel with a reason. The customer's page shows each step and the driver's phone.</li>
-        <li>If nobody has the app open, the workshop's contact email gets an alert with a map link.</li>
-      </ul>
-      <div class="doc-note">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        <div>This is a request-and-dispatch tool, not an emergency service. The customer page tells people to call the emergency services first if anyone is in danger. Garage Pro does not guarantee any response time — the call-back promise is the workshop's own.</div>
-      </div>
-    </section>
-
-    <section id="productivity" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg></span>Technician productivity</h2>
-      <p class="desc">See who is fast, and how accurate your quotes are.</p>
-      <p>Every job records how long technicians actually worked, and you can enter the hours you <b>quoted</b>. The <b>Technician workload</b> tab then shows each person's jobs done, hours worked and efficiency (quoted ÷ actual) so you can quote more accurately and spot who needs help.</p>
-
-    </section>
-
-    <section id="languages" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg></span>Languages &amp; translation</h2>
-      <p class="desc">Use the app and message customers in their own language.</p>
-      <p>The 🌐 picker on every page switches the whole site, app, booking page, portal and tracker into <b>Hindi, Marathi, Tamil, Kannada, Telugu, Bengali, Gujarati, Malayalam, Punjabi, Odia, Urdu and Arabic</b>. Whole-page translation is done by Google Translate; in the workshop app it asks for your consent first, because the text on screen (names, plates) is sent to Google to translate.</p>
-      <p>Separately, the <b>emails and WhatsApp messages your customers receive</b> use hand-written translations (they never go through Google). Set each customer's language on their profile. Have a native speaker proof-read these for your own wording if you can.</p>
-
-    </section>
-
-    <section id="billing" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg></span>Plans &amp; billing</h2>
-      <p class="desc">Subscribe, renew or change plan.</p>
-      <p>Subscriptions are paid securely through Lemon Squeezy — monthly or yearly. Use <b>Renew subscription</b> (anywhere you see it) to jump straight to checkout; manage cards and invoices from the customer portal link in your receipt email. A chain's branches share the parent's plan.</p>
-
-    </section>
-
-    <section id="troubleshooting" class="section-card">
-      <h2><span class="ic"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>Troubleshooting &amp; FAQ</h2>
-      <p class="desc">Common questions and what to do when something looks wrong.</p>
-      <h3>A worker can't see a tab they need</h3>
-      <p>Check Settings → Role Permissions for their role — tabs are opt-in per role. An Owner/Manager can tick the missing tab on, or build a custom role if the default roles don't quite fit.</p>
-      <h3>Emails aren't sending</h3>
-      <p>Confirm Settings → Customer Email Notifications is switched on and the specific event's toggle is ticked. If it's on and still not arriving, check the spam folder first — that's the most common cause.</p>
-      <h3>A WhatsApp prompt didn't appear</h3>
-      <p>WhatsApp only auto-prompts for Service Advisors (and Owner/Manager) at exactly the 4 moments described in <a href="#notifications" style="color:var(--acc2)">Email &amp; WhatsApp updates</a> — other roles won't see it, and that's by design, not a bug. Use the job card's "WhatsApp update" button to send one manually at any time.</p>
-      <h3>A worker forgot their PIN</h3>
-      <p>An Owner/Manager can look up or reset any worker's PIN from the Workers section of Settings.</p>
-      <h3>The customer says they never got the pickup OTP</h3>
-      <p>The code is emailed to them the moment the car is marked Ready for Pickup — it is deliberately never shown on the Track page, so the tracking link alone can't leak it. Check the customer has an email address on file (no email means no code is generated at all), that Settings → Customer Email Notifications is on, and ask them to check spam. You can re-send it with the <b>Resend code</b> button in the checkout window.</p>
-      <h3>I deleted something by mistake</h3>
-      <p>An <b>Undo</b> button appears in the corner for two minutes after deleting an appointment, customer, inventory item, invoice or parts request. After that window it's gone for good. Job cards can't be deleted at all — a job card is the record of what happened to a vehicle, so it stays even if it goes nowhere. Close it out instead by moving its status forward: if the customer rejects the whole estimate, the job moves itself to <b>Rejected — Reassembly</b> automatically; from there (or once the job is invoiced and the car picked up) set the status to <b>Cancelled</b> or <b>Delivered</b> from the job card's status dropdown to close it out.</p>
-      <h3>Still stuck?</h3>
-      <p>Reach out from the <a href="index.html#faq" style="color:var(--acc2)">FAQ section</a> on the main site.</p>
-    </section>
-
-    <div class="docs-footer-note">Garage Pro Docs — a work in progress. Have a question that can't wait? Reach out from the <a href="index.html#faq" style="color:var(--acc2)">main site</a>.</div>
-  </main>
+  <p class="foot-note">© <span id="year"></span> Garage Pro. All rights reserved. No copying, modification, distribution or reuse without written permission. See also our <a href="terms.html" style="color:var(--acc2)">Terms &amp; Conditions</a>.</p>
 </div>
 
 <script>
-  // Theme (light/dark) — same storage key + toggle behavior as index.html,
-  // so a choice made on either page carries over to the other.
-  function toggleGpTheme() {
-    const isLight = document.documentElement.getAttribute('data-theme') === 'light';
-    if (isLight) {
-      document.documentElement.removeAttribute('data-theme');
-      localStorage.setItem('gp-theme', 'dark');
-    } else {
-      document.documentElement.setAttribute('data-theme', 'light');
-      localStorage.setItem('gp-theme', 'light');
-    }
-  }
-
-  // Sidebar active-link highlight on scroll — purely cosmetic, no content logic.
-  const links = Array.from(document.querySelectorAll('#docsSidebar a'));
-  const sections = links.map(a => document.querySelector(a.getAttribute('href')));
-  function updateActive() {
-    let current = sections[0];
-    for (const sec of sections) {
-      if (sec && sec.getBoundingClientRect().top < 140) current = sec;
-    }
-    links.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + (current && current.id)));
-  }
-  window.addEventListener('scroll', updateActive, { passive: true });
-  updateActive();
+  document.getElementById('year').textContent = new Date().getFullYear();
+  document.getElementById('lastUpdated').textContent = '15 November 2026';
 </script>
 <script src="consent.js"></script>
 <script src="i18n/gp-lang.js"></script>
-<footer style="text-align:center;font-size:12px;color:var(--faint,#888);padding:22px 16px">&copy; 2026 Garage Pro. All rights reserved. No copying, modification, distribution or reuse without written permission.</footer>
 </body>
 </html>
