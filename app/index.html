@@ -27529,7 +27529,7 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
     if (!currentWorker || g('gpBoard')) { if (f) f.style.display = 'none'; return; }
     if (!f) {
       f = document.createElement('div'); f.id = 'gp6Fab'; f.style.cssText = 'position:fixed;right:20px;bottom:92px;z-index:9000;display:flex;flex-direction:column;align-items:flex-end;gap:8px';
-      f.innerHTML = `<div id="gp6FabMenu" style="display:none;flex-direction:column;gap:6px;align-items:flex-end"></div><button type="button" id="gp6FabBtn" aria-label="Quick add" title="Quick add (press ? for shortcuts)" style="width:52px;height:52px;border-radius:50%;border:0;background:var(--acc);color:#fff;font-size:28px;line-height:1;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35)">+</button>`;
+      f.innerHTML = `<div id="gp6FabMenu" style="display:none;flex-direction:column;gap:6px;align-items:flex-end"></div><button type="button" id="gp6FabBtn" aria-label="Quick add" title="Quick add (press ? for shortcuts)" style="width:52px;height:52px;border-radius:50%;border:0;background:var(--acc);color:var(--ink-text);font-size:34px;font-weight:700;line-height:1;padding:0 0 4px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35)">+</button>`;
       document.body.appendChild(f);
       g('gp6FabBtn').onclick = () => { const m = g('gp6FabMenu'), open = m.style.display === 'flex'; if (open) { m.style.display = 'none'; g('gp6FabBtn').textContent = '+'; return; } m.innerHTML = ITEMS().map(i => `<button type="button" data-k="${i[0]}" style="${btn};box-shadow:0 2px 8px rgba(0,0,0,.25);display:flex;gap:10px;align-items:center"><span>${esc(i[1])}</span><kbd style="font-size:11px;opacity:.6">${esc(i[0])}</kbd></button>`).join(''); m.querySelectorAll('button').forEach(b => b.onclick = () => { const it = ITEMS().find(x => x[0] === b.dataset.k); m.style.display = 'none'; g('gp6FabBtn').textContent = '+'; if (it) it[3](); }); m.style.display = 'flex'; g('gp6FabBtn').textContent = '×'; };
     }
@@ -27554,6 +27554,399 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
   if (typeof _ea === 'function') window.enterApp = function () { const r = _ea.apply(this, arguments); setTimeout(start, 3200); return r; };
   setInterval(() => { try { mountFab(); } catch (_) {} }, 3000);
   window.__gp6 = { guard, ask, ownerPinOk, queueReq, decide, dupGroups, selfDups, mergeCustomers, gpClosures: window.gpClosures, SETUP, checkLock, start, drawDash, memos, dueN };
+})();
+
+</script>
+<script>
+// ═════════════════════════════════════════════════════════════════════════════
+//  ESTIMATE FOLLOW-UP · REPEAT-REPAIR FLAG · MONEY (profit, expenses, cash close-out) · PURCHASE ORDERS · FULL BACKUP
+// ═════════════════════════════════════════════════════════════════════════════
+(function () {
+  const esc = s => escapeHtml(String(s == null ? '' : s));
+  const g = id => document.getElementById(id);
+  const val = id => (g(id) ? g(id).value : '');
+  const S = () => (D.settings || (D.settings = {}));
+  const me = () => (currentWorker && currentWorker.name) || '';
+  const today = () => todayStr();
+  const cur = () => { try { return _cur(); } catch (_) { return ''; } };
+  const n2 = n => Math.round((Number(n) || 0) * 100) / 100;
+  const money = n => (n < 0 ? '−' : '') + cur() + Math.abs(n2(n)).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  const SVG = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const inp = 'width:100%;padding:9px 11px;border-radius:9px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:14px';
+  const btn = 'padding:7px 12px;border-radius:9px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);cursor:pointer;font:inherit;font-size:13px';
+  const cardCss = 'border:1px solid var(--brd);border-radius:12px;padding:14px 16px;background:var(--bg2);margin-bottom:12px';
+  const tms = v => { if (!v) return 0; const s = String(v); const t = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(s) ? Date.parse(s.replace(' ', 'T') + (s.length <= 19 ? 'Z' : '')) : Date.parse(s); return t || 0; };
+  const localDay = v => { const s = String(v || ''); if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s; const t = tms(s); if (!t) return ''; const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const dmy = iso => { try { return new Date(String(iso).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); } catch (_) { return iso || ''; } };
+  const list = k => (Array.isArray(D[k]) ? D[k] : (D[k] = []));
+  const isBoss = () => { try { return isAdminRole(); } catch (_) { return false; } };
+  async function saveList(k) { await wsSave(k, list(k)); }
+  async function saveSettings() { try { await wsSave('settings', [D.settings]); return true; } catch (e) { showToast('Could not save: ' + (e.message || e), 'bad'); return false; } }
+  const download = (name, text, type) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); };
+  const csv = rows => '﻿' + rows.map(r => r.map(c => { let s = String(c == null ? '' : c); if (/^[=+\-@]/.test(s) && Number.isNaN(Number(s))) s = "'" + s; return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\r\n');
+
+  // ───────── tab plumbing ─────────
+  const TABS = [];
+  function addTab(id, label, svg, roles, draw) {
+    try { roles.forEach(r => { if (DEFAULT_ROLE_PERMS[r] && !DEFAULT_ROLE_PERMS[r].includes(id)) DEFAULT_ROLE_PERMS[r].push(id); }); if (!ALL_TABS.some(t => t.id === id)) ALL_TABS.push({ id, label }); TAB_TITLES[id] = label; } catch (e) { console.warn('[tab perms]', id, e); }
+    const base = window.canSee, can = () => { try { return !isChainHQMode() && base(id); } catch (_) { return false; } };
+    window.canSee = function (t) { return t === id ? can() : base.apply(this, arguments); };
+    TABS.push({ id, label, svg, can, draw });
+  }
+  function ensureUi() {
+    TABS.forEach(T => {
+      const nav = document.querySelector(`.snav[data-tab="${T.id}"]`), panel = g('tab-' + T.id);
+      if (!T.can()) { if (nav) nav.remove(); if (panel) panel.remove(); return; }
+      if (!nav) { const after = document.querySelector('.snav[data-tab="invoices"]') || document.querySelector('.snav[data-tab="jobs"]'); if (after) { const b = document.createElement('button'); b.className = 'snav'; b.dataset.tab = T.id; b.onclick = () => switchTab(T.id); b.innerHTML = SVG(T.svg) + esc(T.label); after.after(b); } }
+      if (!panel) { const host = g('tab-workload') && g('tab-workload').parentNode; if (host) { const d = document.createElement('div'); d.className = 'tab-panel'; d.id = 'tab-' + T.id; host.appendChild(d); } }
+    });
+  }
+  const _rsv = window.renderSidebarVisibility;
+  if (typeof _rsv === 'function') window.renderSidebarVisibility = function () { const r = _rsv.apply(this, arguments); try { ensureUi(); } catch (e) { console.warn('[gp7 ui]', e); } return r; };
+  const _st = window.switchTab;
+  if (typeof _st === 'function') window.switchTab = function (tab) { const r = _st.apply(this, arguments); const T = TABS.find(x => x.id === tab); if (T) T.draw(); return r; };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  1 · UNANSWERED ESTIMATES  (settings.followup = {off, hours, since})
+  //  One e-mail nudge per estimate, only while the app is open somewhere; WhatsApp stays a one-tap button (it cannot be sent automatically).
+  // ═══════════════════════════════════════════════════════════════════════════
+  const FU = () => Object.assign({ off: false, hours: 24 }, S().followup || {});
+  const custEmail = j => { const b = (D.bookings || []).find(x => x.id === j.booking_id) || {}; if (b.cust_email) return b.cust_email; const c = (D.customers || []).find(x => String(x.name || '').toLowerCase() === String(j.cust_name || '').toLowerCase()); return (c && c.email) || ''; };
+  const custPhone = j => (typeof _bookingPhone === 'function' && _bookingPhone(j.booking_id)) || (((D.customers || []).find(x => String(x.name || '').toLowerCase() === String(j.cust_name || '').toLowerCase()) || {}).phone) || j.cust_phone || '';
+  const invFor = j => (D.invoices || []).find(i => i.job_id === j.id);
+  const waitingJobs = () => (D.jobs || []).filter(j => !j.hidden_at && !['Delivered', 'Cancelled'].includes(j.status || '') && (j.status === 'Estimate Sent' || j.awaiting_new_approval) && j.estimate_sent_at)
+    .filter(j => { const i = invFor(j); return !(i && i.client_decision_at && tms(i.client_decision_at) > tms(j.estimate_sent_at)); });
+  const nudgedFor = j => j.followup && j.followup.for === j.estimate_sent_at;
+  const waText = j => `Hi ${j.cust_name || ''}, just checking you saw the estimate for ${j.plate || 'your car'} from ${S().workshop_name || 'our workshop'}. You can approve or decline each item here: ${_latestApprovalLink(j) || ''}\nAny questions, just reply.`;
+  let fuBusy = false;
+  async function runFollowups() {
+    const f = FU(); if (fuBusy || f.off || !currentWorker || !isServiceAdvisorRole() || navigator.onLine === false) return;
+    if (!f.since) { S().followup = Object.assign({}, S().followup, { since: nowStr() }); await saveSettings(); return; }
+    fuBusy = true;
+    try {
+      const now = Date.now();
+      const due = waitingJobs().filter(j => { const sent = tms(j.estimate_sent_at); return !nudgedFor(j) && sent >= tms(f.since) - 86400000 && now - sent >= f.hours * 3600000 && now - sent <= 7 * 86400000; }).slice(0, 5);
+      for (const j of due) {
+        const link = _latestApprovalLink(j);
+        const token = (/[?&]t=([^&]+)/.exec(link) || [])[1];
+        if (token) { try { const d = await wsCol('estimate_approvals').doc(decodeURIComponent(token)).get(); if (d.exists && d.data().responded_at) continue; } catch (_) { continue; } }   // already answered (or cannot check): do not nag
+        j.followup = { for: j.estimate_sent_at, at: nowStr(), via: 'pending' }; await wsSave('jobs', D.jobs);      // claim first, so a second device does not send it too
+        const to = custEmail(j); let via = 'none';
+        if (to && link) {
+          const un = _unsubFor(to);
+          if (!un.optedOut) {
+            const shop = S().workshop_name || 'Garage Pro';
+            const html = _withUnsubscribe(`<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;color:#1b1f24;font-size:15px;line-height:1.6"><p>Hi ${esc(j.cust_name || 'there')},</p><p>We sent you an estimate for <b>${esc(j.plate || 'your car')}</b> and haven't heard back yet. We can start as soon as you approve.</p><p><a href="${esc(link)}" style="display:inline-block;background:#111;color:#fff;text-decoration:none;padding:11px 20px;border-radius:8px;font-weight:700">View the estimate</a></p><p>You can approve or decline each item. Questions? Just reply to this email.</p><p>${esc(shop)}</p></div>`, un.token);
+            try { await _smtpSend({ to, subject: `Your estimate for ${j.plate || 'your car'} is waiting — ${shop}`, html, fromName: shop, logo: S().logo || '' }); via = 'email'; } catch (e) { console.warn('[followup email]', e && e.message); via = 'failed'; }
+          } else via = 'unsubscribed';
+        }
+        j.followup.via = via; await wsSave('jobs', D.jobs);
+        notify({ kind: 'estimate-followup', message: `${j.plate}: no reply to the estimate yet${via === 'email' ? ' — reminder e-mail sent' : ' — please contact ' + (j.cust_name || 'the customer')}`, target: { role: 'service_advisor' }, job_id: j.id });
+        audit('estimate-followup', `${j.plate}: ${via}`, { job_id: j.id });
+      }
+    } catch (e) { console.warn('[followup]', e); }
+    fuBusy = false; drawDash();
+  }
+  window.gp7Nudge = id => { const j = (D.jobs || []).find(x => x.id === id); if (j) _waOpen(custPhone(j), waText(j)); };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  2 · REPEAT-REPAIR FLAG  (same plate, finished within N days, overlapping complaint)
+  // ═══════════════════════════════════════════════════════════════════════════
+  const STOP = new Set('the a an and or of to in on at is it its my car vehicle please check general service when with for from this that has have not very some sound noise problem issue again also there while after before makes making'.split(' '));
+  const windowDays = () => Number(S().repeat_days) || 30;
+  const complaintTexts = (j, b) => [...(j.complaints || []), ...((b && b.complaints) || [])].map(c => String((c && (c.text || c.title)) || (typeof c === 'string' ? c : '')).trim()).filter(Boolean).concat((j.concerns || []).map(c => c.title).filter(Boolean));
+  const words = texts => new Set(texts.join(' ').toLowerCase().split(/[^a-z0-9ऀ-ॿ؀-ۿ]+/).filter(w => w.length > 2 && !STOP.has(w)).map(w => w.replace(/(ing|es|s)$/, '')));
+  const finishedAt = j => { const b = (D.bookings || []).find(x => x.id === j.booking_id) || {}; return tms(b.delivered_at) || tms(j.completed_at) || (j.status === 'Delivered' ? tms(j.updated_at) : 0); };
+  function repeatOf(job, booking) {
+    const plate = _plateNorm(job.plate); if (!plate) return null;
+    const b = booking || (D.bookings || []).find(x => x.id === job.booking_id) || {};
+    const start = tms(job.created_at) || Date.now(), mine = complaintTexts(job, b), mw = words(mine);
+    let best = null;
+    (D.jobs || []).forEach(p => {
+      if (p.id === job.id || _plateNorm(p.plate) !== plate || p.status !== 'Delivered') return;
+      const end = finishedAt(p); if (!end || end > start + 3600000 || start - end > windowDays() * 86400000) return;
+      const theirs = complaintTexts(p, (D.bookings || []).find(x => x.id === p.booking_id)), tw = words(theirs);
+      const shared = [...mw].filter(w => tw.has(w));
+      const same = mine.some(a => theirs.some(t => t.toLowerCase() === a.toLowerCase()));
+      const strong = same || shared.length >= 2 || (shared.length === 1 && Math.min(mw.size, tw.size) <= 2);
+      const hit = { prev: p, days: Math.max(0, Math.round((start - end) / 86400000)), shared, strong, theirs, mech: (p.mechanics && p.mechanics.length ? p.mechanics : [p.mechanic]).filter(Boolean).join(', ') };
+      if (!best || (hit.strong && !best.strong) || (hit.strong === best.strong && hit.days < best.days)) best = hit;
+    });
+    return best;
+  }
+  const repeatBox = (r, jobId) => `<div id="gp7Repeat" style="margin:0 0 12px;padding:11px 14px;border-radius:10px;border:1px solid ${r.strong ? 'var(--red)' : 'rgba(255,184,76,.6)'};background:${r.strong ? 'rgba(255,90,90,.09)' : 'rgba(255,184,76,.09)'};font-size:13px;line-height:1.55">
+    <b style="color:${r.strong ? 'var(--red)' : 'var(--txt)'}">${r.strong ? '↻ Possible repeat repair' : '↻ This car was here recently'}</b> — ${r.days === 0 ? 'same day as' : r.days + ' day' + (r.days === 1 ? '' : 's') + ' after'} the last job${r.mech ? ', worked on by <b>' + esc(r.mech) + '</b>' : ''}.
+    ${r.theirs.length ? `<br>Last time: ${esc(r.theirs.slice(0, 3).join('; '))}` : ''}
+    <div style="display:flex;gap:6px;margin-top:7px"><button type="button" style="${btn}" onclick="gp7OpenPrev('${esc(r.prev.id)}')">Open earlier job</button>${jobId ? `<button type="button" style="${btn}" onclick="gp7NotRepeat('${esc(jobId)}')">Not a repeat</button>` : ''}</div></div>`;
+  window.gp7OpenPrev = id => { try { closeModal(); } catch (_) {} setTimeout(() => openJobForm(id), 250); };
+  window.gp7NotRepeat = async id => { const j = (D.jobs || []).find(x => x.id === id); if (!j) return; j.repeat_dismissed = true; await wsSave('jobs', D.jobs); const el = g('gp7Repeat'); if (el) el.remove(); showToast('Flag removed', 'good'); };
+  const _oj = window.openJobForm;
+  if (typeof _oj === 'function') window.openJobForm = function (id) {
+    const r = _oj.apply(this, arguments);
+    setTimeout(() => { try { const j = (D.jobs || []).find(x => x.id === id), body = g('gpModalBody'); if (!j || !body || g('gp7Repeat') || j.repeat_dismissed) return; const rp = repeatOf(j); if (rp) body.insertAdjacentHTML('afterbegin', repeatBox(rp, id)); } catch (e) { console.warn('[repeat]', e); } }, 700);
+    return r;
+  };
+  const _cjc = window.openCreateJobCardForm;
+  if (typeof _cjc === 'function') window.openCreateJobCardForm = function (bid) {
+    const r = _cjc.apply(this, arguments);
+    setTimeout(() => { try { const b = (D.bookings || []).find(x => x.id === bid), body = g('gpModalBody'); if (!b || !body || g('gp7Repeat')) return; const rp = repeatOf({ id: '', plate: b.plate, created_at: nowStr() }, b); if (rp) body.insertAdjacentHTML('afterbegin', repeatBox(rp, '')); } catch (e) { console.warn('[repeat]', e); } }, 700);
+    return r;
+  };
+  const _rj = window.renderJobs;
+  if (typeof _rj === 'function') window.renderJobs = async function () {
+    const r = await _rj.apply(this, arguments);
+    try { document.querySelectorAll('#tab-jobs tbody tr').forEach(tr => { if (tr.querySelector('[data-rep]')) return; const m = (tr.innerHTML.match(/openJobForm\('([^']+)'\)/) || [])[1], j = m && (D.jobs || []).find(x => x.id === m); if (!j || j.repeat_dismissed || ['Delivered', 'Cancelled'].includes(j.status)) return; const rp = repeatOf(j); if (!rp || !rp.strong) return; const p = tr.querySelector('.plate'); if (p) p.insertAdjacentHTML('afterend', '<span data-rep title="Possible repeat repair — open the job to see why" style="display:inline-block;margin-left:6px;padding:1px 7px;border-radius:6px;background:var(--red);color:#fff;font-size:10.5px;font-weight:700">↻ Repeat?</span>'); }); } catch (e) { console.warn('[repeat chip]', e); }
+    return r;
+  };
+  async function notifyRepeats() {
+    if (!currentWorker || !isServiceAdvisorRole()) return;
+    const fresh = (D.jobs || []).filter(j => !j.repeat_notified && !j.repeat_dismissed && !['Delivered', 'Cancelled'].includes(j.status) && Date.now() - tms(j.created_at) < 3 * 86400000).map(j => [j, repeatOf(j)]).filter(([, r]) => r && r.strong);
+    if (!fresh.length) return;
+    fresh.forEach(([j, r]) => { j.repeat_notified = nowStr(); notify({ kind: 'repeat-repair', message: `${j.plate}: possible repeat repair — back ${r.days} day(s) after the last job${r.mech ? ' by ' + r.mech : ''}`, target: { role: 'service_advisor' }, job_id: j.id }); });
+    await wsSave('jobs', D.jobs);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  3 · MONEY  — profit per job / month, expenses, daily cash close-out
+  // ═══════════════════════════════════════════════════════════════════════════
+  const M = { view: 'profit', month: '', day: '' };
+  const netOf = inv => { try { const t = _invoiceTotals(inv); return n2(t.roundOff - t.gst - (t.further || 0)); } catch (_) { return 0; } };
+  const realInvoices = () => (D.invoices || []).filter(i => !i.is_estimate && i.status !== 'Cancelled' && (i.lines || []).length + (i.charges || []).length > 0);
+  function partCost(l, j) {
+    const inv = D.inventory || [], name = String(l.name || '').trim().toLowerCase();
+    const jp = j && (j.parts || []).find(p => String(p.name || '').trim().toLowerCase() === name);
+    const it = (jp && jp.inventory_id && inv.find(x => x.id === jp.inventory_id)) || (l.inventory_id && inv.find(x => x.id === l.inventory_id)) || inv.find(x => String(x.name || '').trim().toLowerCase() === name);
+    if (it && Number(it.cost_price) > 0) return Number(it.cost_price);
+    for (const r of (D.parts_requests || [])) { if (!j || r.job_id !== j.id) continue; const x = (r.items || []).find(p => String(p.name || '').trim().toLowerCase() === name && Number(p.cost_price) > 0); if (x) return Number(x.cost_price); }
+    return null;
+  }
+  function jobProfit(inv) {
+    const j = (D.jobs || []).find(x => x.id === inv.job_id) || null;
+    let parts = 0, unknown = 0;
+    (inv.lines || []).filter(l => !inv.client_decision_at || l.approval !== 'rejected').forEach(l => { const c = partCost(l, j); if (c === null) unknown++; else parts += c * Math.max(1, Number(l.qty || 1)); });
+    const outside = ((j && j.sublets) || []).filter(s => s.status !== 'cancelled').reduce((a, s) => a + Number(s.cost || 0), 0);
+    const credit = (D.credit_notes || []).filter(c => c.ref_invoice_id === inv.id).reduce((a, c) => a + netOf(c), 0);
+    const billed = n2(netOf(inv) - credit);
+    return { inv, j, billed, parts: n2(parts), outside: n2(outside), profit: n2(billed - parts - outside), unknown };
+  }
+  const EXP_CATS = ['Rent', 'Salaries', 'Utilities', 'Tools & equipment', 'Consumables', 'Marketing', 'Software', 'Taxes & fees', 'Other'];
+  function expensesIn(from, to) {
+    const out = [];
+    list('expenses').forEach(e => {
+      if (!e.monthly) { if (e.date >= from && e.date <= to) out.push(e); return; }
+      const day = Number(e.date.slice(8, 10));
+      for (let y = Number(from.slice(0, 4)), m = Number(from.slice(5, 7)); `${y}-${String(m).padStart(2, '0')}` <= to.slice(0, 7); m === 12 ? (y++, m = 1) : m++) {
+        const last = new Date(y, m, 0).getDate(), d = `${y}-${String(m).padStart(2, '0')}-${String(Math.min(day, last)).padStart(2, '0')}`;
+        if (d >= e.date && (!e.until || d <= e.until) && d >= from && d <= to) out.push(Object.assign({}, e, { date: d }));
+      }
+    });
+    return out;
+  }
+  const monthRange = m => [m + '-01', m + '-' + String(new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate()).padStart(2, '0')];
+  function monthData(m) {
+    const [from, to] = monthRange(m);
+    const rows = realInvoices().filter(i => { const d = localDay(i.issue_date || i.created_at); return d >= from && d <= to; }).map(jobProfit);
+    const exp = expensesIn(from, to);
+    const sum = k => n2(rows.reduce((a, r) => a + r[k], 0));
+    const expenses = n2(exp.reduce((a, e) => a + Number(e.amount || 0), 0));
+    return { rows, exp, billed: sum('billed'), parts: sum('parts'), outside: sum('outside'), gross: sum('profit'), expenses, net: n2(sum('profit') - expenses), unknown: rows.reduce((a, r) => a + r.unknown, 0) };
+  }
+  const methodOf = s => { const v = String(s || '').toLowerCase(); return /cash/.test(v) ? 'Cash' : /card|credit|debit|pos/.test(v) ? 'Card' : /upi|gpay|phonepe|paytm/.test(v) ? 'UPI' : /bank|transfer|neft|imps|cheque|check/.test(v) ? 'Bank / cheque' : 'Other'; };
+  const METHODS = ['Cash', 'Card', 'UPI', 'Bank / cheque', 'Other'];
+  function dayMoney(day) {
+    const inn = {}, out = {}, items = [];
+    const add = (t, m, a, label) => { t[m] = n2((t[m] || 0) + a); items.push({ dir: t === inn ? 'in' : 'out', method: m, amount: a, label }); };
+    (D.invoices || []).filter(i => !i.is_estimate).forEach(i => {
+      if (i.pay_log && i.pay_log.length) i.pay_log.filter(p => localDay(p.at) === day).forEach(p => add(inn, methodOf(p.method), Number(p.amount || 0), `${i.number || ''} ${i.customer && i.customer.name || ''}`));
+      else if (i.pay_base === undefined && i.payment_status === 'Paid' && localDay(i.paid_at) === day) add(inn, methodOf(i.payment_method), (() => { try { return _invoiceTotals(i).roundOff; } catch (_) { return 0; } })(), `${i.number || ''} ${i.customer && i.customer.name || ''}`);
+    });
+    expensesIn(day, day).forEach(e => add(out, methodOf(e.method), Number(e.amount || 0), e.category + (e.vendor ? ' · ' + e.vendor : '')));
+    list('purchase_orders').forEach(p => (p.paid || []).filter(x => x.date === day).forEach(x => add(out, methodOf(x.method), Number(x.amount || 0), 'Supplier ' + p.supplier + ' (' + p.no + ')')));
+    return { inn, out, items };
+  }
+  addTab('money', 'Profit & cash', '<path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>', ['owner', 'manager'], () => drawMoney());
+  const table = (head, rows) => `<div style="overflow:auto"><table class="list-tbl"><thead><tr>${head.map((h, i) => `<th style="${i ? 'text-align:right' : ''}">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td style="${i ? 'text-align:right' : ''}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const stat = (l, v, col) => `<div style="${cardCss};margin:0;min-width:140px;flex:1"><div style="font-size:12px;color:var(--faint)">${l}</div><div style="font-size:20px;font-weight:800;margin-top:3px;${col ? 'color:' + col : ''}">${v}</div></div>`;
+  function drawMoney() {
+    const p = g('tab-money'); if (!p) return;
+    M.month = M.month || today().slice(0, 7); M.day = M.day || today();
+    const tabs = [['profit', 'Profit'], ['expenses', 'Expenses'], ['cash', 'Cash close-out']].map(([k, l]) => `<button type="button" style="${btn};${M.view === k ? 'border-color:var(--acc);color:var(--acc2);font-weight:700' : ''}" onclick="gp7View('${k}')">${l}</button>`).join('');
+    let h = `<h2 style="margin:0 0 10px">Profit &amp; cash</h2><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${tabs}</div>`;
+    if (M.view === 'cash') h += cashView();
+    else {
+      const d = monthData(M.month);
+      h += `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><input type="month" value="${M.month}" onchange="gp7Month(this.value)" style="${inp};width:auto"><button type="button" style="${btn}" onclick="gp7Csv()">Download CSV</button></div>`;
+      if (M.view === 'profit') {
+        h += `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${stat('Billed (before tax)', money(d.billed))}${stat('Parts cost', money(d.parts))}${stat('Outside work cost', money(d.outside))}${stat('Gross profit', money(d.gross), 'var(--teal)')}${stat('Expenses', money(d.expenses))}${stat('Net profit', money(d.net), d.net < 0 ? 'var(--red)' : 'var(--teal)')}</div>
+          ${d.unknown ? `<div style="font-size:12.5px;color:var(--acc2);margin-bottom:10px">⚠️ ${d.unknown} part line${d.unknown === 1 ? ' has' : 's have'} no cost price, so profit looks higher than it is. Add cost prices in Inventory.</div>` : ''}
+          ${d.rows.length ? table(['Job / invoice', 'Billed', 'Parts', 'Outside', 'Profit', 'Margin'], d.rows.slice().sort((a, b) => a.profit - b.profit).map(r => [`<b>${esc((r.j && r.j.plate) || (r.inv.vehicle && r.inv.vehicle.plate) || '—')}</b> <span style="color:var(--faint);font-size:12px">${esc(r.inv.number || '')} · ${esc((r.inv.customer && r.inv.customer.name) || '')}</span>${r.unknown ? ' <span title="Some part costs unknown" style="color:var(--acc2)">⚠️</span>' : ''}`, money(r.billed), money(r.parts), money(r.outside), `<b style="color:${r.profit < 0 ? 'var(--red)' : 'inherit'}">${money(r.profit)}</b>`, r.billed ? Math.round(r.profit / r.billed * 100) + '%' : '—'])) : '<div class="empty-state"><p>No invoices in this month.</p></div>'}
+          <div style="font-size:12px;color:var(--faint);margin-top:10px;line-height:1.5">Billed is before tax, less credit notes. Gross profit takes off parts at cost and outside work. Net profit also takes off the expenses you enter. Wages only count if you add them as an expense. Supplier orders are not counted again here.</div>`;
+        const reps = (D.jobs || []).filter(j => !j.repeat_dismissed && localDay(j.created_at).slice(0, 7) === M.month).map(j => [j, repeatOf(j)]).filter(([, r]) => r && r.strong);
+        if (reps.length) h += `<div style="font-weight:700;margin:18px 0 6px">Possible repeat repairs this month (${reps.length})</div>${reps.map(([j, r]) => `<div style="font-size:13px;padding:6px 0;border-top:1px solid var(--brd)"><b>${esc(j.plate)}</b> — back after ${r.days} day(s)${r.mech ? ', first worked on by ' + esc(r.mech) : ''} <a href="#" onclick="gp7OpenPrev('${esc(j.id)}');return false" style="color:var(--acc2)">open</a></div>`).join('')}`;
+      } else {
+        h += `<div style="${cardCss}"><div style="font-weight:700;margin-bottom:8px">Add an expense</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px"><input type="date" id="exDate" value="${today()}" style="${inp}"><select id="exCat" style="${inp}">${EXP_CATS.map(c => `<option>${c}</option>`).join('')}</select><input type="number" id="exAmt" min="0" step="any" placeholder="Amount" style="${inp}"><select id="exMethod" style="${inp}">${METHODS.map(m => `<option>${m}</option>`).join('')}</select><input id="exVendor" maxlength="60" placeholder="Paid to (optional)" style="${inp}"></div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:9px"><label style="font-size:13px;display:flex;gap:7px;align-items:center"><input type="checkbox" id="exMonthly"> Repeats every month</label><button type="button" class="add-btn" onclick="gp7ExpAdd()">Add</button></div></div>
+          ${d.exp.length ? table(['Expense', 'Date', 'Method', 'Amount', ''], d.exp.slice().sort((a, b) => b.date.localeCompare(a.date)).map(e => [`<b>${esc(e.category)}</b>${e.vendor ? ' · ' + esc(e.vendor) : ''}${e.monthly ? ' <span style="font-size:11px;color:var(--faint)">monthly' + (e.until ? ', stopped' : '') + '</span>' : ''}`, esc(dmy(e.date)), esc(e.method), money(e.amount), `${e.monthly && !e.until ? `<button type="button" style="${btn}" onclick="gp7ExpStop('${esc(e.id)}')">Stop repeating</button> ` : ''}<button type="button" style="${btn}" onclick="gp7ExpDel('${esc(e.id)}')">Delete</button>`])) : '<div class="empty-state"><p>No expenses this month.</p></div>'}`;
+      }
+    }
+    p.innerHTML = h;
+  }
+  function cashView() {
+    const m = dayMoney(M.day), saved = list('cashups').find(c => c.date === M.day), used = METHODS.filter(k => k === 'Cash' || m.inn[k] || m.out[k]);
+    return `<div style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="date" value="${M.day}" max="${today()}" onchange="gp7Day(this.value)" style="${inp};width:auto">${saved ? `<span style="font-size:13px;color:var(--teal)">Closed by ${esc(saved.by)} — difference ${money(saved.diff)}</span>` : ''}</div>
+      <div style="${cardCss}"><label style="font-size:12.5px;color:var(--faint)">Cash in the drawer at the start of the day<input type="number" id="coFloat" step="any" value="${saved ? saved.float : ''}" placeholder="0" oninput="gp7Calc()" style="${inp};max-width:200px;display:block;margin-top:4px"></label>
+      ${table(['How', 'Received', 'Paid out', 'Should be', 'You counted', 'Difference'], used.map(k => [k, money(m.inn[k] || 0), money(m.out[k] || 0), `<b data-exp="${k}">${money((m.inn[k] || 0) - (m.out[k] || 0))}</b>`, `<input type="number" step="any" data-count="${k}" value="${saved && saved.counted[k] != null ? saved.counted[k] : ''}" oninput="gp7Calc()" style="${inp};width:110px">`, `<span data-diff="${k}">—</span>`]))}
+      <input id="coNote" maxlength="200" placeholder="Note, e.g. why there is a difference" value="${esc(saved ? saved.note : '')}" style="${inp};margin-top:10px"><div style="margin-top:10px"><button type="button" class="add-btn" onclick="gp7Close()">${saved ? 'Save again' : 'Close the day'}</button></div></div>
+      ${m.items.length ? `<div style="font-weight:700;margin:6px 0">What makes up these figures</div>${table(['Item', 'How', 'Amount'], m.items.map(i => [esc(i.label), esc(i.method), (i.dir === 'out' ? '−' : '+') + money(i.amount)]))}` : '<div style="color:var(--faint);font-size:13px">No money recorded on this day.</div>'}
+      ${list('cashups').length ? `<div style="font-weight:700;margin:16px 0 6px">Past close-outs</div>${list('cashups').slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 14).map(c => `<div style="font-size:13px;padding:6px 0;border-top:1px solid var(--brd)"><a href="#" onclick="gp7Day('${c.date}');return false" style="color:var(--acc2)">${esc(dmy(c.date))}</a> · ${esc(c.by)} · difference <b style="color:${c.diff ? 'var(--red)' : 'var(--teal)'}">${money(c.diff)}</b>${c.note ? ' · ' + esc(c.note) : ''}</div>`).join('')}` : ''}`;
+  }
+  window.gp7View = v => { M.view = v; drawMoney(); };
+  window.gp7Month = v => { if (v) { M.month = v; drawMoney(); } };
+  window.gp7Day = v => { if (v) { M.day = v; M.view = 'cash'; drawMoney(); } };
+  window.gp7Calc = () => { const m = dayMoney(M.day), fl = Number(val('coFloat')) || 0; let total = 0, counted = {}, exp = {}; document.querySelectorAll('#tab-money [data-count]').forEach(i => { const k = i.dataset.count, e = n2((m.inn[k] || 0) - (m.out[k] || 0) + (k === 'Cash' ? fl : 0)); exp[k] = e; document.querySelector(`#tab-money [data-exp="${k}"]`).textContent = money(e); const d = document.querySelector(`#tab-money [data-diff="${k}"]`); if (i.value === '') { d.textContent = '—'; d.style.color = ''; return; } counted[k] = Number(i.value); const df = n2(counted[k] - e); total = n2(total + df); d.textContent = money(df); d.style.color = df ? 'var(--red)' : 'var(--teal)'; }); return { counted, exp, diff: total, float: fl }; };
+  window.gp7Close = async () => {
+    const r = gp7Calc(); if (r.counted.Cash === undefined) return showToast('Enter the cash you counted', 'bad');
+    D.cashups = list('cashups').filter(c => c.date !== M.day); D.cashups.push({ date: M.day, float: r.float, counted: r.counted, expected: r.exp, diff: r.diff, note: val('coNote').trim(), by: me(), at: nowStr() });
+    try { await saveList('cashups'); } catch (e) { return showToast('Could not save', 'bad'); }
+    audit('cash-closeout', `${M.day}: difference ${r.diff}`, {}); showToast('Day closed', 'good'); drawMoney();
+  };
+  window.gp7ExpAdd = async () => {
+    const amt = Number(val('exAmt')), date = val('exDate'); if (!date || !(amt > 0)) return showToast('Enter a date and an amount', 'bad');
+    list('expenses').push({ id: uid('ex'), date, category: val('exCat'), amount: n2(amt), method: val('exMethod'), vendor: val('exVendor').trim(), monthly: g('exMonthly').checked, by: me(), created_at: nowStr() });
+    await saveList('expenses'); audit('expense-add', `${val('exCat')} ${amt}`, {}); M.month = date.slice(0, 7); drawMoney(); showToast('Expense added', 'good');
+  };
+  window.gp7ExpStop = async id => { const e = list('expenses').find(x => x.id === id); if (!e) return; e.until = today(); await saveList('expenses'); drawMoney(); };
+  window.gp7ExpDel = async id => { const e = list('expenses').find(x => x.id === id); if (!e) return; if (!(await customConfirm(e.monthly ? 'Delete this monthly expense for every month? To keep past months, use "Stop repeating".' : 'Delete this expense?', { title: 'Delete expense', okLabel: 'Delete' }))) return; D.expenses = list('expenses').filter(x => x.id !== id); await saveList('expenses'); audit('expense-delete', `${e.category} ${e.amount}`, {}); drawMoney(); };
+  window.gp7Csv = () => {
+    const d = monthData(M.month);
+    if (M.view === 'expenses') return download(`expenses-${M.month}.csv`, csv([['Date', 'Category', 'Paid to', 'Method', 'Amount']].concat(d.exp.map(e => [e.date, e.category, e.vendor, e.method, e.amount]))), 'text/csv');
+    download(`profit-${M.month}.csv`, csv([['Invoice', 'Plate', 'Customer', 'Billed', 'Parts cost', 'Outside work', 'Profit']].concat(d.rows.map(r => [r.inv.number, (r.j && r.j.plate) || '', r.inv.customer && r.inv.customer.name, r.billed, r.parts, r.outside, r.profit]), [[], ['Total', '', '', d.billed, d.parts, d.outside, d.gross], ['Expenses', '', '', '', '', '', d.expenses], ['Net profit', '', '', '', '', '', d.net]])), 'text/csv');
+  };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  4 · SUPPLIER PURCHASE ORDERS  (D.purchase_orders = [{id,no,supplier,phone,items:[{item_id,name,qty,cost}],status,due,paid:[{date,amount,method}]}])
+  // ═══════════════════════════════════════════════════════════════════════════
+  const poTotal = p => n2((p.items || []).reduce((a, i) => a + Number(i.qty || 0) * Number(i.cost || 0), 0));
+  const poPaid = p => n2((p.paid || []).reduce((a, x) => a + Number(x.amount || 0), 0));
+  const poOwed = p => (p.status === 'received' ? Math.max(0, n2(poTotal(p) - poPaid(p))) : 0);
+  const lowItems = () => (D.inventory || []).filter(i => Number(i.low_stock_threshold) > 0 && Number(i.qty || 0) <= Number(i.low_stock_threshold));
+  const onOrder = id => list('purchase_orders').some(p => (p.status === 'draft' || p.status === 'sent') && p.items.some(i => i.item_id === id));
+  addTab('porders', 'Purchase orders', '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0"/>', ['owner', 'manager', 'parts_dept'], () => drawPO());
+  const PO_ST = { draft: ['Draft', 'var(--faint)'], sent: ['Ordered', 'var(--acc2)'], received: ['Received', 'var(--teal)'], cancelled: ['Cancelled', 'var(--red)'] };
+  function drawPO() {
+    const p = g('tab-porders'); if (!p) return;
+    const all = list('purchase_orders'), owed = {}; all.forEach(o => { const v = poOwed(o); if (v) owed[o.supplier] = n2((owed[o.supplier] || 0) + v); });
+    const low = lowItems().filter(i => !onOrder(i.id));
+    p.innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px"><div><h2 style="margin:0">Purchase orders</h2><div style="color:var(--faint);font-size:13px;margin-top:3px">Order stock from suppliers, receive it into inventory and track what you still owe.</div></div><button type="button" class="add-btn" onclick="gp7PoNew()">+ New order</button></div>
+      ${low.length ? `<div style="${cardCss};border-color:rgba(255,184,76,.55)"><b>${low.length} item${low.length === 1 ? ' is' : 's are'} low and not on order</b><div style="font-size:12.5px;color:var(--faint);margin:3px 0 8px">${esc(low.slice(0, 8).map(i => i.name).join(', '))}${low.length > 8 ? '…' : ''}</div><button type="button" style="${btn}" onclick="gp7PoLow()">Draft orders for them</button></div>` : ''}
+      ${Object.keys(owed).length ? `<div style="${cardCss}"><b>You owe</b>${Object.entries(owed).map(([s, v]) => `<div style="display:flex;justify-content:space-between;font-size:13.5px;padding:5px 0;border-top:1px solid var(--brd)"><span>${esc(s)}</span><b>${money(v)}</b></div>`).join('')}</div>` : ''}
+      ${all.slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).map(o => { const st = PO_ST[o.status] || PO_ST.draft, late = o.due && poOwed(o) && o.due < today(); return `<div style="${cardCss}"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div><b>${esc(o.no)}</b> · ${esc(o.supplier)} · <b style="color:${st[1]}">${st[0]}</b><div style="font-size:12.5px;color:var(--faint);margin-top:3px">${o.items.map(i => esc(i.name) + ' ×' + i.qty).join(', ')}</div><div style="font-size:12.5px;margin-top:3px">Total ${money(poTotal(o))}${o.status === 'received' ? ` · paid ${money(poPaid(o))}${poOwed(o) ? ` · <b style="color:${late ? 'var(--red)' : 'var(--acc2)'}">owe ${money(poOwed(o))}${o.due ? ' by ' + esc(dmy(o.due)) : ''}</b>` : ' · settled'}` : ''}</div></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start">${o.status === 'draft' || o.status === 'sent' ? `<button type="button" style="${btn}" onclick="gp7PoSend('${esc(o.id)}')">Send on WhatsApp</button>${o.status === 'draft' ? `<button type="button" style="${btn}" onclick="gp7PoMark('${esc(o.id)}')">Mark ordered</button>` : ''}<button type="button" class="add-btn" onclick="gp7PoReceive('${esc(o.id)}')">Receive</button><button type="button" style="${btn}" onclick="gp7PoNew('${esc(o.id)}')">Edit</button><button type="button" style="${btn}" onclick="gp7PoCancel('${esc(o.id)}')">Cancel</button>` : ''}${poOwed(o) ? `<button type="button" style="${btn}" onclick="gp7PoPay('${esc(o.id)}')">Record payment</button>` : ''}<button type="button" style="${btn}" onclick="gp7PoPrint('${esc(o.id)}')">Print</button></div></div></div>`; }).join('') || '<div class="empty-state"><p>No purchase orders yet.</p></div>'}`;
+  }
+  const poNo = () => 'PO-' + String(list('purchase_orders').length + 1).padStart(4, '0');
+  const poLine = (i = {}) => `<div class="poL" data-id="${esc(i.item_id || '')}" style="display:grid;grid-template-columns:1fr 70px 100px 34px;gap:6px;margin-bottom:6px"><input class="poN" list="poInv" value="${esc(i.name || '')}" placeholder="Part name" onchange="gp7PoPick(this)" style="${inp}"><input class="poQ" type="number" min="1" value="${i.qty || 1}" style="${inp}"><input class="poC" type="number" min="0" step="any" value="${i.cost || ''}" placeholder="Cost each" style="${inp}"><button type="button" style="${btn}" onclick="this.parentNode.remove()">✕</button></div>`;
+  window.gp7PoPick = el => { const it = (D.inventory || []).find(x => x.name === el.value), row = el.parentNode; row.dataset.id = it ? it.id : ''; if (it && !row.querySelector('.poC').value && it.cost_price) row.querySelector('.poC').value = it.cost_price; };
+  window.gp7PoAddLine = () => g('poLines').insertAdjacentHTML('beforeend', poLine());
+  window.gp7PoNew = function (id) {
+    const o = id && list('purchase_orders').find(x => x.id === id), sups = [...new Set((D.inventory || []).map(i => i.supplier).concat(list('purchase_orders').map(p => p.supplier)).filter(Boolean))];
+    openModal({ title: o ? 'Edit ' + o.no : 'New purchase order', saveLabel: 'Save order', wide: true, body: `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px"><div class="f-grp"><label>Supplier *</label><input id="poSup" list="poSupL" value="${esc(o ? o.supplier : '')}"></div><div class="f-grp"><label>Their phone</label><input id="poPh" value="${esc(o ? o.phone : '')}"></div><div class="f-grp"><label>Payment due</label><input id="poDue" type="date" value="${esc(o ? o.due : '')}"></div></div>
+      <datalist id="poSupL">${sups.map(s => `<option value="${esc(s)}">`).join('')}</datalist><datalist id="poInv">${(D.inventory || []).map(i => `<option value="${esc(i.name)}">`).join('')}</datalist>
+      <div id="poLines">${(o ? o.items : [{}]).map(poLine).join('')}</div><button type="button" style="${btn}" onclick="gp7PoAddLine()">+ Add part</button><div class="f-err"></div>`,
+      onSave: async () => {
+        const supplier = val('poSup').trim(); if (!supplier) throw new Error('Enter the supplier');
+        const items = [...document.querySelectorAll('#poLines .poL')].map(r => ({ item_id: r.dataset.id || ((D.inventory || []).find(x => x.name === r.querySelector('.poN').value.trim()) || {}).id || '', name: r.querySelector('.poN').value.trim(), qty: Math.max(1, Number(r.querySelector('.poQ').value) || 1), cost: n2(r.querySelector('.poC').value) })).filter(i => i.name);
+        if (!items.length) throw new Error('Add at least one part');
+        const rec = { supplier, phone: val('poPh').trim(), due: val('poDue'), items };
+        if (o) Object.assign(o, rec); else list('purchase_orders').push(Object.assign({ id: uid('po'), no: poNo(), status: 'draft', paid: [], created_at: nowStr(), by: me() }, rec));
+        await saveList('purchase_orders'); closeModal(); drawPO(); showToast('Order saved', 'good');
+      } });
+  };
+  window.gp7PoLow = async () => {
+    const by = {}; lowItems().filter(i => !onOrder(i.id)).forEach(i => (by[i.supplier || 'Supplier not set'] = by[i.supplier || 'Supplier not set'] || []).push({ item_id: i.id, name: i.name, qty: Math.max(1, Number(i.low_stock_threshold) * 2 - Number(i.qty || 0)), cost: Number(i.cost_price || 0) }));
+    Object.entries(by).forEach(([supplier, items]) => list('purchase_orders').push({ id: uid('po'), no: poNo(), supplier, phone: '', items, status: 'draft', paid: [], due: '', created_at: nowStr(), by: me() }));
+    await saveList('purchase_orders'); drawPO(); showToast('Draft orders made — check quantities before sending', 'good');
+  };
+  const poGet = id => list('purchase_orders').find(x => x.id === id);
+  const poText = o => `${o.no} from ${S().workshop_name || 'our workshop'}\n` + o.items.map(i => `• ${i.name} × ${i.qty}`).join('\n') + `\nPlease confirm price and delivery date. Thank you.`;
+  window.gp7PoSend = async id => { const o = poGet(id); _waOpen(o.phone, poText(o)); if (o.status === 'draft') { o.status = 'sent'; o.sent_at = nowStr(); await saveList('purchase_orders'); drawPO(); } };
+  window.gp7PoMark = async id => { const o = poGet(id); o.status = 'sent'; o.sent_at = nowStr(); await saveList('purchase_orders'); drawPO(); };
+  window.gp7PoCancel = async id => { const o = poGet(id); if (!(await customConfirm('Cancel ' + o.no + '?', { title: 'Cancel order', okLabel: 'Cancel order' }))) return; o.status = 'cancelled'; await saveList('purchase_orders'); drawPO(); };
+  window.gp7PoReceive = async id => {
+    if (!canApproveParts()) return showToast('Only the parts department or owner can receive stock', 'bad');
+    const o = poGet(id); if (!o || o.status === 'received') return;
+    if (!(await customConfirm(`Receive all of ${o.no}? The quantities are added to your inventory and the cost prices updated.`, { title: 'Receive stock', okLabel: 'Receive', danger: false }))) return;
+    o.status = 'received'; o.received_at = nowStr();
+    o.items.forEach(i => { let it = (D.inventory || []).find(x => x.id === i.item_id) || (D.inventory || []).find(x => String(x.name || '').toLowerCase() === i.name.toLowerCase()); if (!it) { it = { id: uid('inv'), name: i.name, qty: 0, unit: 'pcs', low_stock_threshold: 0, sell_price: 0, cost_price: 0, supplier: o.supplier, created_at: nowStr() }; D.inventory.push(it); } it.qty = n2(Number(it.qty || 0) + Number(i.qty)); if (i.cost > 0) it.cost_price = i.cost; it.updated_at = nowStr(); i.item_id = it.id; });
+    try { await wsSave('inventory', D.inventory); await saveList('purchase_orders'); } catch (e) { return showToast('Could not save: ' + (e.message || e), 'bad'); }
+    audit('po-received', `${o.no} · ${o.supplier}`, {}); drawPO(); showToast('Stock added to inventory', 'good');
+  };
+  window.gp7PoPay = function (id) {
+    const o = poGet(id);
+    openModal({ title: 'Payment to ' + o.supplier, saveLabel: 'Record payment', body: `<div class="f-grp"><label>Amount (owed ${esc(money(poOwed(o)))})</label><input id="ppAmt" type="number" step="any" value="${poOwed(o)}"></div><div class="f-grp"><label>Paid by</label><select id="ppM">${METHODS.map(m => `<option>${m}</option>`).join('')}</select></div><div class="f-grp"><label>Date</label><input id="ppD" type="date" value="${today()}"></div><div class="f-err"></div>`,
+      onSave: async () => { const a = n2(val('ppAmt')); if (!(a > 0) || a > poOwed(o) + 0.005) throw new Error('Enter an amount up to what is owed'); (o.paid = o.paid || []).push({ date: val('ppD'), amount: a, method: val('ppM'), by: me() }); await saveList('purchase_orders'); audit('po-payment', `${o.no} ${a}`, {}); closeModal(); drawPO(); showToast('Payment recorded', 'good'); } });
+  };
+  window.gp7PoPrint = id => { const o = poGet(id), w = window.open('', '_blank'); if (!w) return showToast('Allow pop-ups to print', 'bad'); _openDocInWindow(w, `<!doctype html><meta charset="utf-8"><title>${esc(o.no)}</title><body style="font:13px/1.5 Arial,sans-serif;max-width:700px;margin:20px auto;color:#111"><h2 style="margin:0">Purchase order ${esc(o.no)}</h2><p>${esc(S().workshop_name || '')} · ${esc(S().phone || '')}<br>${esc(S().address || '')}</p><p><b>To:</b> ${esc(o.supplier)} ${esc(o.phone || '')}<br><b>Date:</b> ${esc(dmy(localDay(o.created_at)))}</p><table style="width:100%;border-collapse:collapse">${[['Part', 'Qty', 'Cost each', 'Total']].concat(o.items.map(i => [i.name, i.qty, money(i.cost), money(i.qty * i.cost)])).map((r, k) => `<tr>${r.map(c => `<td style="border:1px solid #ccc;padding:5px 8px;${k ? '' : 'font-weight:700'}">${esc(c)}</td>`).join('')}</tr>`).join('')}</table><p style="text-align:right"><b>Total ${esc(money(poTotal(o)))}</b></p><script>setTimeout(()=>print(),300)<\/script>`); };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  //  5 · FULL BACKUP (owner only): one JSON file with everything the workshop has stored
+  // ═══════════════════════════════════════════════════════════════════════════
+  const BK_LISTS = ['settings', 'customers', 'bookings', 'jobs', 'queue', 'bays', 'invoices', 'credit_notes', 'inventory', 'parts_requests', 'mechanics', 'timesheets', 'warranties', 'memberships', 'instalment_plans', 'loaner_cars', 'loaner_loans', 'cond_reports', 'tool_log', 'expenses', 'cashups', 'purchase_orders', 'approvals', 'memos', 'notifications', 'audit', 'vehicleDB'];
+  const BK_DOCS = ['job_photos', 'job_log'];
+  const scrub = v => Array.isArray(v) ? v.map(scrub) : v && typeof v === 'object' ? (typeof v.toDate === 'function' ? v.toDate().toISOString() : Object.fromEntries(Object.entries(v).filter(([k]) => !/pin_hash|password|secret|api_?key|token/i.test(k)).map(([k, x]) => [k, scrub(x)]))) : v;
+  async function buildBackup() {
+    const out = { app: 'Garage Pro', workshop: S().workshop_name || '', made_at: new Date().toISOString(), data: {}, failed: [] };
+    for (const n of BK_LISTS) { try { const d = await wsCol(n).doc('data').get(); if (d.exists) out.data[n] = scrub(d.data().items || []); } catch (e) { out.failed.push(n); } }
+    for (const n of BK_DOCS) { try { const q = await wsCol(n).get(); out.data[n] = q.docs.map(d => scrub(Object.assign({ id: d.id }, d.data()))); } catch (e) { out.failed.push(n); } }
+    return out;
+  }
+  window.gp7Backup = async () => {
+    if (!isOwnerRole()) return showToast('Only the owner can download a backup', 'bad');
+    showToast('Collecting your data…', 'good');
+    const b = await buildBackup(); download(`garagepro-backup-${today()}.json`, JSON.stringify(b, null, 1), 'application/json');
+    S().last_backup = today(); await saveSettings(); audit('backup-download', b.failed.length ? 'missing: ' + b.failed.join(', ') : 'complete', {});
+    showToast(b.failed.length ? 'Downloaded, but these could not be read: ' + b.failed.join(', ') : 'Backup downloaded — keep it somewhere safe', b.failed.length ? 'bad' : 'good'); drawCards();
+  };
+
+  // ───────── settings cards ─────────
+  function drawCards() {
+    const f = g('gp7FuHost'), bk = g('gp7BkHost');
+    if (f) f.innerHTML = `<div class="card" style="padding:18px"><h3 style="margin:0 0 6px">Unanswered estimates &amp; repeat repairs</h3><div style="color:var(--faint);font-size:13px;line-height:1.55;margin-bottom:10px;max-width:640px">If a customer has not approved or declined, they get <b>one</b> reminder e-mail and the service advisor is told. It is sent while Garage Pro is open on any device, only for estimates sent in the last 7 days, and never to customers who unsubscribed.</div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" id="fuOn" ${FU().off ? '' : 'checked'} onchange="gp7SaveFu()" style="width:17px;height:17px"> Send the reminder automatically</label>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px"><label style="font-size:12.5px;color:var(--faint)">Remind after<select id="fuH" onchange="gp7SaveFu()" style="${inp};width:auto;display:block;margin-top:4px">${[24, 48, 72].map(h => `<option value="${h}" ${FU().hours === h ? 'selected' : ''}>${h / 24} day${h > 24 ? 's' : ''}</option>`).join('')}</select></label>
+      <label style="font-size:12.5px;color:var(--faint)">Flag a repeat repair within<select id="rpD" onchange="gp7SaveFu()" style="${inp};width:auto;display:block;margin-top:4px">${[14, 30, 60, 90].map(d => `<option value="${d}" ${windowDays() === d ? 'selected' : ''}>${d} days</option>`).join('')}</select></label></div></div>`;
+    if (bk) bk.innerHTML = `<div class="card" style="padding:18px"><h3 style="margin:0 0 6px">Full backup</h3><div style="color:var(--faint);font-size:13px;line-height:1.55;margin-bottom:10px;max-width:640px">One file with your customers, jobs, bookings, invoices, stock, settings and records (photos are listed by their links). Staff PINs and access keys are left out. It contains personal data, so keep it somewhere private.${S().last_backup ? ` Last downloaded ${esc(dmy(S().last_backup))}.` : ''}</div><button type="button" class="add-btn" onclick="gp7Backup()">Download backup</button></div>`;
+  }
+  window.gp7SaveFu = async () => { if (!isBoss()) return showToast('Only the owner or manager can change this', 'bad'); S().followup = Object.assign({}, S().followup, { off: !g('fuOn').checked, hours: Number(val('fuH')) || 24 }); S().repeat_days = Number(val('rpD')) || 30; if (await saveSettings()) showToast('Saved', 'good'); };
+  const _rs = window.renderSettings;
+  if (typeof _rs === 'function') window.renderSettings = async function () {
+    const r = await _rs.apply(this, arguments);
+    try { const body = g('settingsBody'), grid = body && body.firstElementChild;
+      if (grid && grid.id !== 'setNav' && !g('gp7FuHost') && isBoss()) { const add = (id, cat) => { const h = document.createElement('div'); h.id = id; h.dataset.cat = cat; grid.appendChild(h); }; add('gp7FuHost', 'comms'); if (isOwnerRole()) add('gp7BkHost', 'data'); drawCards(); } } catch (e) { console.warn('[gp7 settings]', e); }
+    return r;
+  };
+
+  // ───────── dashboard: estimates waiting ─────────
+  function drawDash() {
+    const p = g('tab-dashboard'); if (!p) return; let h = g('gp7Dash');
+    if (!h) { const after = g('gp6Dash') || p.querySelector('.page-head'); if (!after) return; h = document.createElement('div'); h.id = 'gp7Dash'; after.after(h); }
+    if (!currentWorker || !isServiceAdvisorRole()) { h.innerHTML = ''; return; }
+    const wait = waitingJobs().filter(j => Date.now() - tms(j.estimate_sent_at) >= FU().hours * 3600000).sort((a, b) => tms(a.estimate_sent_at) - tms(b.estimate_sent_at)).slice(0, 6);
+    h.innerHTML = wait.length ? `<div style="${cardCss};border-color:rgba(255,184,76,.55);border-radius:14px"><div style="font-weight:700;margin-bottom:4px">Estimates with no reply (${wait.length})</div>${wait.map(j => `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--brd);font-size:13px"><span><b>${esc(j.plate)}</b> · ${esc(j.cust_name || '')} <span style="color:var(--faint)">· sent ${Math.floor((Date.now() - tms(j.estimate_sent_at)) / 86400000)} day(s) ago${nudgedFor(j) ? (j.followup.via === 'email' ? ' · reminder e-mailed' : ' · no e-mail sent') : ''}</span></span><span style="display:flex;gap:6px"><button type="button" style="${btn};padding:4px 10px" onclick="gp7Nudge('${esc(j.id)}')">WhatsApp</button><button type="button" style="${btn};padding:4px 10px" onclick="gp7OpenPrev('${esc(j.id)}')">Open</button></span></div>`).join('')}</div>` : '';
+  }
+  const _rd = window.renderDashboard;
+  if (typeof _rd === 'function') window.renderDashboard = async function () { const r = await _rd.apply(this, arguments); try { drawDash(); } catch (e) { console.warn('[gp7 dash]', e); } return r; };
+
+  // ───────── startup ─────────
+  const tick = () => { runFollowups(); notifyRepeats().catch(() => {}); };
+  async function start() {
+    try { for (const k of ['expenses', 'cashups', 'purchase_orders', 'credit_notes']) D[k] = (await wsLoad(k)) || []; } catch (e) { console.warn('[gp7 load]', e); }
+    try { ensureUi(); drawDash(); } catch (e) { console.warn('[gp7 start]', e); }
+    setTimeout(tick, 20000);
+  }
+  setInterval(tick, 10 * 60000);
+  const _ea = window.enterApp;
+  if (typeof _ea === 'function') window.enterApp = function () { const r = _ea.apply(this, arguments); setTimeout(start, 3400); return r; };
+  window.__gp7 = { start, runFollowups, repeatOf, monthData, jobProfit, dayMoney, expensesIn, buildBackup, waitingJobs, drawDash, M, FU };
 })();
 
 </script>
