@@ -5459,76 +5459,186 @@ function _bkParseIso(s) { const [y,m,d] = (s || '').split('-').map(Number); retu
 function _bkMonday(d) { const day = d.getDay(); const off = (day + 6) % 7; const nd = new Date(d); nd.setDate(d.getDate() - off); return nd; }
 function _bkAddDays(d, n) { const nd = new Date(d); nd.setDate(d.getDate() + n); return nd; }
 
-// Move the week window forwards or backwards
-window._bkCalShift = function(deltaDays) {
-  const anchor = _bkCalAnchor ? _bkParseIso(_bkCalAnchor) : _bkMonday(new Date());
-  _bkCalAnchor = _bkIso(_bkAddDays(anchor, deltaDays));
+// Calendar modes: 'month' (default) and 'week' (hour grid). Click a day number to open that week.
+let _bkCalMode = 'month';
+
+window._bkCalSet = function(mode) { _bkCalMode = mode === 'week' ? 'week' : 'month'; _bkRenderCalendar(); };
+window._bkCalGo = function(iso) { _bkCalAnchor = iso; _bkCalMode = 'week'; _bkRenderCalendar(); };
+window._bkCalNav = function(dir) {
+  const a = _bkCalAnchor ? _bkParseIso(_bkCalAnchor) : new Date();
+  if (dir === 0) { _bkCalAnchor = _bkIso(new Date()); }
+  else if (_bkCalMode === 'month') { const n = new Date(a.getFullYear(), a.getMonth() + dir, 1); _bkCalAnchor = _bkIso(n); }
+  else { _bkCalAnchor = _bkIso(_bkAddDays(a, 7 * dir)); }
+  const f = document.getElementById('bkDate'); if (f) f.value = '';
   _bkRenderCalendar();
 };
+// Older callers
+window._bkCalShift = function(deltaDays) { window._bkCalNav(deltaDays === 0 ? 0 : (deltaDays > 0 ? 1 : -1)); };
+
+function _bkCalCss() {
+  if (document.getElementById('bkcal-css')) return;
+  const st = document.createElement('style'); st.id = 'bkcal-css';
+  st.textContent = `
+  .kc-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+  .kc-title{font-family:var(--fd);font-weight:800;font-size:22px;letter-spacing:-.01em}
+  .kc-ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .kc-seg{display:inline-flex;border:1px solid var(--brd2);border-radius:9px;overflow:hidden}
+  .kc-seg button{border:0;background:transparent;color:var(--dim);font:600 12.5px var(--fb);padding:7px 14px;cursor:pointer}
+  .kc-seg button.on{background:var(--ink);color:var(--ink-text)}
+  .kc-nav{display:inline-flex;gap:6px}
+  .kc-nav button{border:1px solid var(--brd2);background:transparent;color:var(--txt);font:600 12.5px var(--fb);padding:7px 12px;border-radius:9px;cursor:pointer}
+  .kc-nav button:hover{background:var(--surf)}
+  .kc-nav .kc-arrow{padding:7px 11px;font-size:15px;line-height:1}
+  .kc-legend{display:flex;gap:14px;font-size:11.5px;color:var(--dim);margin:0 0 10px}
+  .kc-legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+  .kc-frame{border:1px solid var(--brd);border-radius:12px;overflow:hidden;background:var(--surf)}
+  .kc-dow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--bg2);border-bottom:1px solid var(--brd)}
+  .kc-dow div{padding:9px 10px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+  .kc-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+  .kc-cell{min-height:112px;padding:6px 6px 4px;border-right:1px solid var(--brd);border-bottom:1px solid var(--brd);cursor:pointer;min-width:0;transition:background .12s}
+  .kc-cell:nth-child(7n){border-right:0}.kc-grid .kc-cell:nth-last-child(-n+7){border-bottom:0}
+  .kc-cell:hover{background:rgba(var(--tint-rgb),.04)}
+  .kc-cell.out{background:var(--bg2);opacity:.55}
+  .kc-cell.wk{background:rgba(var(--tint-rgb),.025)}
+  .kc-num{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 6px;border-radius:12px;font-size:12.5px;font-weight:700;color:var(--dim);margin-bottom:4px}
+  .kc-cell.today .kc-num{background:var(--ink);color:var(--ink-text)}
+  .kc-chip{display:flex;gap:5px;align-items:center;width:100%;border:0;border-left:3px solid var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);color:var(--txt);border-radius:4px;padding:2px 6px;margin-bottom:3px;font:600 11px var(--fb);text-align:left;cursor:pointer;overflow:hidden;white-space:nowrap}
+  .kc-chip .t{color:var(--dim);font-weight:600;flex:none}
+  .kc-chip .p{overflow:hidden;text-overflow:ellipsis}
+  .kc-chip.done{opacity:.55}
+  .kc-more{font-size:11px;font-weight:700;color:var(--dim);padding:1px 4px;background:none;border:0;cursor:pointer}
+  .kc-scroll{overflow-x:auto}
+  .kc-wk{min-width:780px}
+  .kc-whead{display:grid;grid-template-columns:56px repeat(7,minmax(0,1fr));background:var(--bg2);border-bottom:1px solid var(--brd)}
+  .kc-whead div{padding:10px 6px;text-align:center;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);cursor:default}
+  .kc-whead div b{display:inline-grid;place-items:center;min-width:30px;height:30px;border-radius:15px;margin-top:3px;font-size:16px;letter-spacing:0;color:var(--txt)}
+  .kc-whead div.today b{background:var(--ink);color:var(--ink-text)}
+  .kc-notime{display:grid;grid-template-columns:56px repeat(7,minmax(0,1fr));border-bottom:1px solid var(--brd)}
+  .kc-notime>div{padding:5px 4px;min-width:0}.kc-notime>div:first-child{font-size:10px;color:var(--faint);text-align:right;padding-right:8px}
+  .kc-wbody{display:grid;grid-template-columns:56px repeat(7,minmax(0,1fr));position:relative}
+  .kc-hours div{height:var(--hp);font-size:10.5px;color:var(--faint);text-align:right;padding-right:8px;transform:translateY(-7px)}
+  .kc-col{position:relative;border-left:1px solid var(--brd);background-image:repeating-linear-gradient(to bottom,var(--brd) 0,var(--brd) 1px,transparent 1px,transparent var(--hp))}
+  .kc-col.today{background-color:rgba(var(--tint-rgb),.035)}
+  .kc-blk{position:absolute;box-sizing:border-box;border:0;border-left:3px solid var(--c);background:color-mix(in srgb,var(--c) 18%,var(--surf));color:var(--txt);border-radius:6px;padding:4px 6px;text-align:left;cursor:pointer;overflow:hidden;font:600 11.5px var(--fb);box-shadow:0 0 0 1px var(--surf)}
+  .kc-blk:hover{z-index:3;background:color-mix(in srgb,var(--c) 28%,var(--surf))}
+  .kc-blk .t{display:block;font-size:10.5px;color:var(--c);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kc-blk .p{display:block;font-weight:800;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kc-blk .n{display:block;color:var(--dim);font-weight:500;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kc-blk.done{opacity:.55}
+  .kc-now{position:absolute;left:0;right:0;height:0;border-top:2px solid #ef4444;z-index:4;pointer-events:none}
+  .kc-now::before{content:"";position:absolute;left:-4px;top:-5px;width:8px;height:8px;border-radius:50%;background:#ef4444}
+  @media(max-width:700px){.kc-cell{min-height:72px;padding:4px 3px}.kc-title{font-size:18px}.kc-grid .kc-chip{display:inline-block;width:9px;height:9px;padding:0;border:0;border-radius:50%;background:var(--c);margin:0 3px 3px 0;vertical-align:top}.kc-grid .kc-chip .p,.kc-grid .kc-chip .t{display:none}.kc-cell{text-align:center}.kc-more{display:block;margin:0 auto;font-size:10px}.kc-dow div{padding:7px 4px;font-size:10px;letter-spacing:.02em}.kc-chip{padding:1px 4px;font-size:10.5px}}`;
+  document.head.appendChild(st);
+}
+
+function _bkMins(t) {
+  const m = /(\d{1,2}):(\d{2})\s*(am|pm)?/i.exec(String(t || '')); if (!m) return null;
+  let h = +m[1]; const mi = +m[2], ap = (m[3] || '').toLowerCase();
+  if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0;
+  return h * 60 + mi;
+}
+function _bkFmtT(t) { const n = _bkMins(t); if (n === null) return ''; const h = Math.floor(n / 60), m = n % 60, ap = h >= 12 ? 'pm' : 'am', h12 = ((h + 11) % 12) + 1; return h12 + (m ? ':' + String(m).padStart(2, '0') : '') + ap; }
+function _bkColour(b) {
+  const s = b.status || 'Scheduled';
+  return s === 'Arrived' ? '#34b27b' : s === 'Delivered' ? '#8a8f98' : '#5b8def';
+}
 
 function _bkRenderCalendar() {
   const wrap = document.getElementById('bkCalendarWrap');
   if (!wrap) return;
+  _bkCalCss();
   const filterDate = (document.getElementById('bkDate') || {}).value;
-  const startDate = filterDate
-    ? _bkMonday(_bkParseIso(filterDate))
-    : (_bkCalAnchor ? _bkParseIso(_bkCalAnchor) : _bkMonday(new Date()));
-  _bkCalAnchor = _bkIso(startDate);
-  const days = Array.from({length: 7}, (_, i) => _bkAddDays(startDate, i));
+  if (filterDate) _bkCalAnchor = filterDate;
+  if (!_bkCalAnchor) _bkCalAnchor = _bkIso(new Date());
+  const anchor = _bkParseIso(_bkCalAnchor);
   const today = _bkIso(new Date());
+  const month = _bkCalMode === 'month';
 
-  // Group appointments by date
   const byDate = {};
   for (const b of (D.bookings || [])) {
     if ((b.status || 'Scheduled') === 'Cancelled' || b.hidden_at) continue;
-    const d = b.date || '';
-    if (!d) continue;
-    (byDate[d] = byDate[d] || []).push(b);
+    if (!b.date) continue;
+    (byDate[b.date] = byDate[b.date] || []).push(b);
   }
-  // Sort each day by start time
-  for (const d of Object.keys(byDate)) {
-    byDate[d].sort((a, b) => (a.time_start || a.time || '').localeCompare(b.time_start || b.time || ''));
+  const startKey = b => _bkMins(b.time_start || b.time);
+  for (const d of Object.keys(byDate)) byDate[d].sort((a, b) => (startKey(a) ?? 9999) - (startKey(b) ?? 9999));
+
+  let start, count, title;
+  if (month) {
+    const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+    start = _bkMonday(first);
+    const last = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0);
+    count = Math.ceil((((_bkMonday(last) - start) / 864e5) + 7) / 7) * 7;
+    title = first.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  } else {
+    start = _bkMonday(anchor); count = 7;
+    const e = _bkAddDays(start, 6);
+    title = start.getMonth() === e.getMonth()
+      ? start.getDate() + ' – ' + e.getDate() + ' ' + e.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+      : start.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + ' – ' + e.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  const days = Array.from({ length: count }, (_, i) => _bkAddDays(start, i));
+  const dow = days.slice(0, 7).map(d => d.toLocaleDateString('en-IN', { weekday: 'short' }));
+
+  const bar = `<div class="kc-bar"><div class="kc-title">${escapeHtml(title)}</div>
+    <div class="kc-ctl">
+      <div class="kc-seg"><button class="${month ? 'on' : ''}" onclick="_bkCalSet('month')">Month</button><button class="${month ? '' : 'on'}" onclick="_bkCalSet('week')">Week</button></div>
+      <div class="kc-nav"><button class="kc-arrow" onclick="_bkCalNav(-1)" aria-label="Previous">‹</button><button onclick="_bkCalNav(0)">Today</button><button class="kc-arrow" onclick="_bkCalNav(1)" aria-label="Next">›</button></div>
+    </div></div>
+    <div class="kc-legend"><span><i style="background:#5b8def"></i>Scheduled</span><span><i style="background:#34b27b"></i>Arrived</span><span><i style="background:#8a8f98"></i>Delivered</span></div>`;
+
+  if (month) {
+    const chip = b => {
+      const t = _bkFmtT(b.time_start || b.time), done = (b.status === 'Delivered');
+      return `<button class="kc-chip${done ? ' done' : ''}" style="--c:${_bkColour(b)}" title="${escapeHtml((b.plate || '') + ' · ' + (b.cust_name || '') + ' · ' + (b.time_start || b.time || '') + (b.time_end ? '–' + b.time_end : ''))}" onclick="event.stopPropagation();openBookingForm('${escapeHtml(b.id)}')">${t ? `<span class="t">${escapeHtml(t)}</span>` : ''}<span class="p">${escapeHtml(b.plate || b.cust_name || '—')}</span></button>`;
+    };
+    wrap.innerHTML = bar + `<div class="kc-frame"><div class="kc-dow">${dow.map(d => `<div>${escapeHtml(d)}</div>`).join('')}</div><div class="kc-grid">${days.map((day, i) => {
+      const iso = _bkIso(day), list = byDate[iso] || [], out = day.getMonth() !== anchor.getMonth();
+      const cls = 'kc-cell' + (out ? ' out' : '') + (iso === today ? ' today' : '') + ((i % 7) > 4 && !out ? ' wk' : '');
+      const MAX = 3;
+      return `<div class="${cls}" onclick="_bkCalGo('${iso}')"><span class="kc-num">${day.getDate()}</span>${list.slice(0, MAX).map(chip).join('')}${list.length > MAX ? `<button class="kc-more" onclick="event.stopPropagation();_bkCalGo('${iso}')">+${list.length - MAX} more</button>` : ''}</div>`;
+    }).join('')}</div></div>`;
+    return;
   }
 
-  const weekLabel = startDate.toLocaleDateString('en-IN', { day:'numeric', month:'short' })
-                  + ' – '
-                  + _bkAddDays(startDate, 6).toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' });
+  // ── Week view: hour grid ──
+  const HP = 56;
+  let lo = 8 * 60, hi = 19 * 60;
+  days.forEach(d => (byDate[_bkIso(d)] || []).forEach(b => {
+    const s = startKey(b); if (s === null) return;
+    const e = _bkMins(b.time_end) ?? (s + 60);
+    lo = Math.min(lo, Math.floor(s / 60) * 60); hi = Math.max(hi, Math.ceil(e / 60) * 60);
+  }));
+  lo = Math.max(0, Math.min(lo, 8 * 60)); hi = Math.min(24 * 60, Math.max(hi, lo + 8 * 60));
+  const hours = []; for (let m = lo; m < hi; m += 60) { const h = m / 60; hours.push(((h + 11) % 12) + 1 + (h >= 12 ? ' pm' : ' am')); }
+  const totalH = (hi - lo) / 60 * HP;
 
-  wrap.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px">
-      <div style="font-family:var(--fd);font-weight:700;font-size:15px">${weekLabel}</div>
-      <div style="display:flex;gap:6px">
-        <button class="mini-btn" onclick="_bkCalShift(-7)">‹ Prev week</button>
-        <button class="mini-btn" onclick="_bkCalShift(0)">Today</button>
-        <button class="mini-btn" onclick="_bkCalShift(7)">Next week ›</button>
-      </div>
-    </div>
-    <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px">
-      ${days.map(day => {
-        const iso = _bkIso(day);
-        const list = byDate[iso] || [];
-        const isToday = iso === today;
-        return `<div style="background:var(--surf);border:1px solid ${isToday ? 'var(--acc2)' : 'var(--brd)'};border-radius:10px;padding:10px;min-height:200px">
-          <div style="font-family:var(--fd);font-weight:700;font-size:12px;color:${isToday ? 'var(--acc2)' : 'var(--dim)'};text-transform:uppercase;letter-spacing:.06em;margin-bottom:2px">${day.toLocaleDateString('en-IN', { weekday:'short' })}</div>
-          <div style="font-family:var(--fd);font-weight:800;font-size:18px;color:var(--txt);margin-bottom:10px">${day.getDate()}</div>
-          <div style="display:flex;flex-direction:column;gap:6px">
-            ${list.length === 0 ? `<div style="font-size:11px;color:var(--faint);text-align:center;padding:14px 0">No appointments</div>` : ''}
-            ${list.map(b => {
-              const t1 = b.time_start || b.time || '';
-              const t2 = b.time_end || '';
-              const status = b.status || 'Scheduled';
-              const tint = status === 'Arrived' ? 'var(--acc2)' : status === 'Delivered' ? 'var(--teal,var(--ink-soft))' : 'var(--blue,#639fff)';
-              return `<button onclick="openBookingForm('${escapeHtml(b.id)}')" style="cursor:pointer;text-align:left;background:rgba(99,159,255,.10);border:1px solid ${tint};border-left:3px solid ${tint};border-radius:6px;padding:7px 9px;font-size:11.5px;color:var(--txt);line-height:1.4">
-                <div style="font-family:var(--fd);font-weight:700;font-size:11px;color:${tint}">${escapeHtml(t1)}${t2 ? '–' + escapeHtml(t2) : ''}</div>
-                <div style="font-weight:600;margin-top:2px">${escapeHtml(b.plate || '—')}</div>
-                <div style="color:var(--dim);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(b.cust_name || '')}</div>
-              </button>`;
-            }).join('')}
-          </div>
-        </div>`;
-      }).join('')}
-    </div>
-  `;
+  const colHtml = day => {
+    const iso = _bkIso(day), list = (byDate[iso] || []).filter(b => startKey(b) !== null);
+    // lane packing so overlapping appointments sit side by side
+    const items = list.map(b => { const s = startKey(b); return { b, s, e: Math.max(_bkMins(b.time_end) ?? (s + 60), s + 30) }; });
+    // group into clusters of overlapping appointments; each cluster gets its own lane count
+    let cl = [], clEnd = -1; const clusters = [];
+    items.forEach(it => { if (cl.length && it.s >= clEnd) { clusters.push(cl); cl = []; clEnd = -1; } cl.push(it); clEnd = Math.max(clEnd, it.e); });
+    if (cl.length) clusters.push(cl);
+    clusters.forEach(c => { const ends = []; c.forEach(it => { let l = ends.findIndex(end => end <= it.s); if (l < 0) { l = ends.length; ends.push(0); } ends[l] = it.e; it.l = l; }); c.forEach(it => it.nl = ends.length); });
+    const blocks = items.map(it => { const nl = it.nl || 1;
+      const b = it.b, top = (it.s - lo) / 60 * HP, h = Math.max(24, (it.e - it.s) / 60 * HP - 2);
+      const t = _bkFmtT(b.time_start || b.time) + (b.time_end ? ' – ' + _bkFmtT(b.time_end) : '');
+      return `<button class="kc-blk${b.status === 'Delivered' ? ' done' : ''}" style="--c:${_bkColour(b)};top:${top}px;height:${h}px;left:calc(${it.l * 100 / nl}% + 2px);width:calc(${100 / nl}% - 4px)" onclick="openBookingForm('${escapeHtml(b.id)}')" title="${escapeHtml((b.plate || '') + ' · ' + (b.cust_name || ''))}"><span class="t">${escapeHtml(t)}</span><span class="p">${escapeHtml(b.plate || '—')}</span>${h > 48 ? `<span class="n">${escapeHtml(b.cust_name || '')}</span>` : ''}</button>`;
+    }).join('');
+    let now = '';
+    if (iso === today) { const n = new Date(), m = n.getHours() * 60 + n.getMinutes(); if (m >= lo && m <= hi) now = `<div class="kc-now" style="top:${(m - lo) / 60 * HP}px"></div>`; }
+    return `<div class="kc-col${iso === today ? ' today' : ''}" style="height:${totalH}px">${blocks}${now}</div>`;
+  };
+  const untimed = days.map(day => (byDate[_bkIso(day)] || []).filter(b => startKey(b) === null));
+  const hasUntimed = untimed.some(a => a.length);
+
+  wrap.innerHTML = bar + `<div class="kc-frame kc-scroll"><div class="kc-wk" style="--hp:${HP}px">
+    <div class="kc-whead"><div></div>${days.map(d => `<div class="${_bkIso(d) === today ? 'today' : ''}">${escapeHtml(d.toLocaleDateString('en-IN', { weekday: 'short' }))}<br><b>${d.getDate()}</b></div>`).join('')}</div>
+    ${hasUntimed ? `<div class="kc-notime"><div>No time</div>${untimed.map(list => `<div>${list.map(b => `<button class="kc-chip" style="--c:${_bkColour(b)}" onclick="openBookingForm('${escapeHtml(b.id)}')"><span class="p">${escapeHtml(b.plate || b.cust_name || '—')}</span></button>`).join('')}</div>`).join('')}</div>` : ''}
+    <div class="kc-wbody"><div class="kc-hours" style="padding-top:0">${hours.map(h => `<div>${h}</div>`).join('')}</div>${days.map(colHtml).join('')}</div>
+  </div></div>`;
 }
 
 // Booking form scratchpad — lives between modal open & save so dropdowns
