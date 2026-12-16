@@ -958,6 +958,23 @@ html,body{max-width:100%;overflow-x:hidden}
   .theme-toggle{margin-left:auto}
   .theme-toggle + .nav-cta + .menu-btn{margin-left:0}
 }
+
+/* Admin panel on phones: compact top bar (logo + buttons) and one scrollable row of tabs */
+@media(max-width:780px){
+  .admin-sidebar{display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:"logo . foot" "nav nav nav";align-items:center;gap:10px 8px;padding:10px 12px 0;overflow:visible}
+  .admin-logo{grid-area:logo;margin:0}
+  .admin-foot{grid-area:foot}
+  .admin-nav{grid-area:nav;flex-direction:row;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;gap:6px;padding:2px 0 10px;min-width:0;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .admin-nav::-webkit-scrollbar{display:none}
+  .anav-group{display:none}
+  .anav{flex:none;width:auto;white-space:nowrap;padding:8px 13px;font-size:13px;gap:7px;border:1px solid var(--brd);border-radius:999px}
+  .anav svg{width:15px;height:15px}
+  .anav.active{border-color:rgba(var(--tint-rgb),.35)}
+  .admin-main{padding:18px 14px 90px}
+  .admin-main table{max-width:100%}
+  .admin-tab{min-width:0}
+  #purchaseTable,#licenseTable{margin:0 -14px;padding:0 14px}
+}
 </style>
 <link rel="canonical" href="https://garagepro.me/" />
 <meta property="og:type" content="website" />
