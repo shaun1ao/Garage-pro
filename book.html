@@ -138,6 +138,7 @@ function slotsFor(date) {
   const out = [];
   for (let t = toMin(hrs.from); t + step <= toMin(hrs.to); t += step) {
     const end = t + step;
+    if (W.lastSlot && t > toMin(W.lastSlot)) break;                                           // owner's "last appointment starts at"
     if ((W.breaks || []).some(b => t < toMin(b.to) && end > toMin(b.from))) continue;       // lunch etc.
     if (blocks.some(b => t < toMin(b.to) && end > toMin(b.from))) continue;                   // specific blocked window
     if (earliest >= 0 && t < earliest) continue;                                              // too soon
