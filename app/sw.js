@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 Garage Pro. All rights reserved. No copying, modification, distribution or reuse without written permission. */
 /* Garage Pro — offline shell.
  *  Keeps the web app itself (page, scripts, fonts, icons) available with no connection.
  *  It NEVER touches Firestore, sign-in, Cloudinary, e-mail or any other API request — your data is cached by Firestore's own
