@@ -28942,6 +28942,57 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
   };
 })();
 </script>
+<script>
+// Settings → Extra features: live ON/OFF labels, ONE Save button at the bottom, and a floating "unsaved changes" bar.
+(function () {
+  const SAVERS = ['extrasSave', 'moreSave', 'bdSave'];            // the Extra-features cards' own Save buttons (bdSave re-renders, so it runs last)
+  const CARDS = '#extrasCardHost,#moreCardHost,#bdCardHost';       // (the Parts Exchange switch saves instantly, so it isn't tracked)
+  const st = document.createElement('style');
+  st.textContent = SAVERS.map(f => `#settingsBody button[onclick="${f}()"]`).join(',') + `{display:none!important}
+    #gpXFoot{order:99;display:none;margin-top:6px;padding:4px 0 24px}
+    #gpDirty{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:950;display:none;align-items:center;gap:14px;background:var(--surf);color:var(--txt);border:1px solid var(--brd2);border-radius:14px;padding:11px 14px 11px 18px;box-shadow:0 14px 40px rgba(0,0,0,.45);font-size:14px;max-width:calc(100vw - 24px)}
+    #gpDirty .dot{width:9px;height:9px;border-radius:50%;background:#f5a524;flex:none}`;
+  document.head.appendChild(st);
+  let dirty = false, saving = false;
+  const inExtra = () => { try { return sessionStorage.getItem('gp_set_cat') === 'extra' && typeof currentTab !== 'undefined' && currentTab === 'settings'; } catch (_) { return false; } };
+  function ui() {
+    const body = document.getElementById('settingsBody'); if (!body) return;
+    let foot = document.getElementById('gpXFoot');
+    if (!foot) { foot = document.createElement('div'); foot.id = 'gpXFoot'; foot.innerHTML = '<button class="add-btn" type="button" onclick="gpXSave()">Save</button>'; body.appendChild(foot); }
+    const hasCards = !!document.querySelector(CARDS.split(',').map(x => '#settingsBody ' + x + ' .card').join(','));
+    foot.style.display = inExtra() && hasCards ? 'block' : 'none';
+    let bar = document.getElementById('gpDirty');
+    if (!bar) {
+      bar = document.createElement('div'); bar.id = 'gpDirty'; bar.setAttribute('role', 'status');
+      bar.innerHTML = '<span class="dot"></span><span>You have unsaved changes</span><button type="button" class="mini-btn" onclick="gpXDiscard()">Discard</button><button type="button" class="add-btn" style="padding:8px 18px" id="gpDirtySave" onclick="gpXSave()">Save</button>';
+      document.body.appendChild(bar);
+    }
+    bar.style.display = dirty && inExtra() ? 'flex' : 'none';
+    const b = document.getElementById('gpDirtySave'); if (b) b.textContent = saving ? 'Saving…' : 'Save';
+  }
+  window.gpXSave = async function () {
+    if (saving) return; saving = true; ui();
+    try { for (const f of SAVERS) if (typeof window[f] === 'function' && document.querySelector(`#settingsBody button[onclick="${f}()"]`)) await window[f](); dirty = false; }
+    catch (e) { showToast('Could not save: ' + (e.message || e), 'bad'); }
+    saving = false; ui();
+  };
+  window.gpXDiscard = async function () { dirty = false; ui(); try { await renderSettings(true); } catch (_) {} };
+
+  // anything edited inside the Extra-features cards marks the page dirty; ON/OFF labels follow the checkbox straight away
+  const mark = e => {
+    const t = e.target; if (!t || !t.closest) return;
+    const lab = t.type === 'checkbox' && t.closest('label');
+    if (lab) lab.querySelectorAll('span').forEach(sp => { const x = sp.textContent.trim(); if (x === 'ON' || x === 'OFF') { sp.textContent = t.checked ? 'ON' : 'OFF'; sp.style.color = t.checked ? 'var(--teal)' : 'var(--faint)'; } });
+    if (t.closest(CARDS) && !saving) { dirty = true; ui(); }
+  };
+  document.addEventListener('input', mark); document.addEventListener('change', mark);
+  const _rs = window.renderSettings;
+  if (typeof _rs === 'function') window.renderSettings = async function () { const r = await _rs.apply(this, arguments); dirty = false; setTimeout(ui, 50); return r; };
+  const _go = window.gpSettingsOpen; if (typeof _go === 'function') window.gpSettingsOpen = function () { const r = _go.apply(this, arguments); setTimeout(ui, 0); return r; };
+  const _sw = window.switchTab; if (typeof _sw === 'function') window.switchTab = function () { const r = _sw.apply(this, arguments); setTimeout(ui, 80); return r; };
+  window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+})();
+</script>
 <script src="../gp-busy.js"></script>
 </body>
 </html>
