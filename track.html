@@ -811,6 +811,13 @@ async function _trackAutoPickFromUrl() {
     if (hm) slug = decodeURIComponent(hm[1]);
   }
   if (!slug) return;
+  // A link for ONE specific car (carries ?plate= or ?booking=): show only that car's tracking — never the
+  // country / state / workshop pickers, the plate-or-booking tabs, or "track another car".
+  if (plate || booking) {
+    const st = document.createElement('style'); st.id = 'track-carlink-css';
+    st.textContent = '#track-step-state,#track-step-workshop,#track-step-plate [role=tablist],#track-step-status button[onclick*="trackBack"],#track-change-ws{display:none!important}';
+    document.head.appendChild(st);
+  }
   // Scroll to the track section so the user sees what's happening
   const sec = document.getElementById('track');
   if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -824,7 +831,8 @@ async function _trackAutoPickFromUrl() {
     const msg = document.getElementById('track-state-msg');
     if (msg) {
       msg.style.color = '#ff6b6b';
-      msg.innerHTML = `Workshop <b>${_trackEsc(slug)}</b> not found. Pick from the dropdown below.`;
+      msg.innerHTML = (plate || booking) ? 'This tracking link is not valid any more. Please ask your workshop for a new one.' : `Workshop <b>${_trackEsc(slug)}</b> not found. Pick from the dropdown below.`;
+      if (plate || booking) { document.getElementById('track-carlink-css')?.remove(); const stp = document.getElementById('track-step-state'); if (stp) { stp.style.display = 'block'; stp.querySelectorAll('select,label').forEach(e => e.style.display = 'none'); } }
     }
     return;
   }
