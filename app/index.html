@@ -3596,6 +3596,9 @@ function isServiceAdvisorRole() { return currentRole() === 'service_advisor' || 
 window.isServiceAdvisorRole = isServiceAdvisorRole;
 // Parts approval / ordering. Parts dept + admins. Workers can REQUEST but not approve.
 function canApproveParts() { return currentRole() === 'parts_dept' || isAdminRole(); }
+// Adding parts to a job card (not ordering/receiving): Parts dept, Service Advisor, Floor Manager, owner/manager.
+function canAddJobParts() { return canApproveParts() || isServiceAdvisorRole() || currentRole() === 'floor_manager'; }
+window.canAddJobParts = canAddJobParts;
 window.canApproveParts = canApproveParts;
 
 // Pull the active role permissions: owner override → settings.role_perms[role] → DEFAULT_ROLE_PERMS[role] → []
@@ -4165,7 +4168,8 @@ async function renderDashboard(force = false) {
     return visible;
   };
   const wBayStatus  = show('bay_status', 'dashW-bay_status-head', 'dashBayStatus');
-  const wMyJobs      = show('my_jobs', 'dashW-my_jobs');
+  let wMyJobs      = show('my_jobs', 'dashW-my_jobs');
+  if (!wMyJobs && currentWorker && _washMine().length) { const _el = document.getElementById('dashW-my_jobs'); if (_el) _el.style.display = ''; wMyJobs = true; }
   const wPartsQueue  = show('parts_queue', 'dashW-parts_queue');
   const wPendingEst  = show('pending_estimates', 'dashW-pending_estimates');
   const wRecentJobs  = show('recent_jobs', 'dashW-recent_jobs');
@@ -4313,7 +4317,7 @@ window._dashInvoice = async function(bookingId) {
   if (!b) return showToast('Appointment not found', 'bad');
   // Prefer the job linked to this booking. Generate-or-reuse the invoice.
   const job = D.jobs.find(j => j.booking_id === bookingId);
-  if (job) return generateInvoice(job.id);
+  if (job) return gpInvoiceBtn(job.id);
   // No job yet — open a blank invoice form seeded with the booking's basics
   openInvoiceForm(null);
 };
@@ -4399,13 +4403,21 @@ function _renderRecentJobs() {
 // ── "My assigned jobs" — mechanic-facing dashboard widget. Every active job
 // where the signed-in worker is on the mechanics[] list, most recently
 // updated first. No pricing/invoice figures — just what to work on next.
+// Jobs where the signed-in worker has been assigned the WASH / detailing step.
+function _washMine() {
+  const me = (currentWorker?.name || '').toLowerCase();
+  if (!me) return [];
+  return (D.jobs || []).filter(j => !j.hidden_at && (j.washing_assigned_to || '').toLowerCase() === me
+    && ['QC Passed', 'Client Informed', 'Washing'].includes(j.status || ''));
+}
 function _renderMyJobsWidget() {
   const tbl = document.getElementById('tblMyJobs');
   if (!tbl) return;
   const me = (currentWorker?.name || '').toLowerCase();
+  const washIds = new Set(_washMine().map(j => j.id));
   const mine = (D.jobs || []).filter(j => {
     const mechs = Array.isArray(j.mechanics) && j.mechanics.length ? j.mechanics : (j.mechanic ? [j.mechanic] : []);
-    return mechs.some(m => (m || '').toLowerCase() === me) && !['Delivered', 'Cancelled'].includes(j.status || '');
+    return (mechs.some(m => (m || '').toLowerCase() === me) && !['Delivered', 'Cancelled'].includes(j.status || '')) || washIds.has(j.id);
   }).sort((a, b) => (b.updated_at || b.created_at || '').localeCompare(a.updated_at || a.created_at || ''));
   document.getElementById('myJobsMeta').textContent = mine.length ? `${mine.length} active job${mine.length === 1 ? '' : 's'}` : '';
   if (!mine.length) { tbl.innerHTML = `<tr><td class="empty">No jobs currently assigned to you.</td></tr>`; return; }
@@ -4414,8 +4426,8 @@ function _renderMyJobsWidget() {
       <td><span class="plate">${escapeHtml(j.plate || '—')}</span></td>
       <td class="k">${escapeHtml(j.cust_name || '—')}</td>
       <td>${escapeHtml(j.type || '—')}</td>
-      <td>${statusPill(j.status || 'Awaiting Assignment')}</td>
-      <td><div class="row-act"><button class="mini-btn" onclick="switchTab('jobs'); setTimeout(()=>openJobForm('${escapeHtml(j.id)}'),200)">Open</button></div></td>
+      <td>${statusPill(j.status || 'Awaiting Assignment')}${washIds.has(j.id) ? ' <span style="font-size:11px;font-weight:700;color:var(--acc2);white-space:nowrap">Wash &amp; detail</span>' : ''}</td>
+      <td><div class="row-act"><button class="mini-btn" onclick="switchTab('jobs'); setTimeout(()=>openJobForm('${escapeHtml(j.id)}'),200)">${currentRole() === 'mechanic' ? 'View' : 'Open'}</button></div></td>
     </tr>`).join('')}</tbody>`;
 }
 
@@ -4464,7 +4476,7 @@ function _renderPendingEstimatesWidget() {
       <td class="k">${escapeHtml(j.cust_name || '—')}</td>
       <td style="color:var(--faint);font-size:12.5px">${escapeHtml((j.estimate_sent_at || '').slice(0, 16) || '—')}</td>
       <td>${total != null ? cur + ' ' + total.toLocaleString('en-IN') : '—'}</td>
-      <td><div class="row-act"><button class="mini-btn" onclick="switchTab('jobs'); setTimeout(()=>openJobForm('${escapeHtml(j.id)}'),200)">Open</button></div></td>
+      <td><div class="row-act"><button class="mini-btn" onclick="switchTab('jobs'); setTimeout(()=>openJobForm('${escapeHtml(j.id)}'),200)">${currentRole() === 'mechanic' ? 'View' : 'Open'}</button></div></td>
     </tr>`; }).join('')}</tbody>`;
 }
 
@@ -4623,7 +4635,7 @@ function openModal({ title, body, saveLabel = 'Save', danger = null, onSave, wid
   _gpBody.style.maxHeight = '';
   _gpBody.innerHTML = body;
   // Wider modal for big multi-section forms (booking, etc.)
-  document.querySelector('#gpModal .gp-modal-box').style.maxWidth = wide ? '960px' : '';
+  document.querySelector('#gpModal .gp-modal-box').style.maxWidth = wide ? (wide === 'xl' ? '1180px' : '960px') : '';
   const foot = document.getElementById('gpModalFoot');
   const dangerBtn = danger
     ? `<button class="fbtn fbtn-danger" onclick="(${danger.handler.toString()})()">${escapeHtml(danger.label)}</button>`
@@ -4658,7 +4670,8 @@ document.getElementById('gpModal').addEventListener('click', (e) => {
 //  CUSTOM DIALOGS — alert, confirm, prompt (replace native browser dialogs)
 //  Use the secondary modal so they can overlay an already-open form modal.
 // ══════════════════════════════════════════
-function _openSubModal({ title, bodyHtml, footHtml }) {
+function _openSubModal({ title, bodyHtml, footHtml, size }) {
+  { const _bx = document.querySelector('#gpSubModal .gp-modal-box'); if (_bx) _bx.style.maxWidth = size || '440px'; }
   document.getElementById('gpSubModalTitle').textContent = title;
   document.getElementById('gpSubModalBody').innerHTML = bodyHtml;
   document.getElementById('gpSubModalFoot').innerHTML = footHtml;
@@ -5995,7 +6008,9 @@ window.openCreateJobCardForm = function(bookingId) {
           <div style="font-family:var(--fd);font-weight:700;font-size:12.5px;color:var(--blue,#639fff);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Assign floor manager</div>
           <select id="cjc-fm" style="width:100%;padding:11px 13px;border-radius:9px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-family:var(--fb);font-size:14px">
             <option value="">— Pick a floor manager —</option>
-            ${fmList.map(m => `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)}</option>`).join('')}
+            ${(() => { const pre = (existing.floor_manager || '').trim(); const names = fmList.map(m => m.name);
+              return (pre && !names.some(n => (n || '').toLowerCase() === pre.toLowerCase()) ? [{ name: pre }] : []).concat(fmList)
+                .map(m => `<option value="${escapeHtml(m.name)}" ${pre && (m.name || '').toLowerCase() === pre.toLowerCase() ? 'selected' : ''}>${escapeHtml(m.name)}</option>`).join(''); })()}
           </select>
           <div style="font-size:11.5px;color:var(--faint);margin-top:6px">${fmList.length ? 'They get a notification and assign a mechanic.' : 'No floor managers configured. Add one in Workers tab — job will still be created.'}</div>
         </div>
@@ -6004,7 +6019,9 @@ window.openCreateJobCardForm = function(bookingId) {
           <div class="f-grp"><label>Assign mechanic <span style="color:var(--faint);font-weight:500;font-size:11px">(optional)</span></label>
             <select id="cjc-mech">
               <option value="">— Let the floor manager assign —</option>
-              ${(D.mechanics || []).filter(m => m.active !== false).map(m => `<option value="${escapeHtml(m.name || '')}">${escapeHtml(m.name || '—')}${m.role ? ` (${escapeHtml(m.role)})` : ''}</option>`).join('')}
+              ${(() => { const pre = (existing.mechanic || '').trim(); const act = (D.mechanics || []).filter(m => m.active !== false);
+                const extra = pre && !act.some(m => (m.name || '').toLowerCase() === pre.toLowerCase()) ? [{ name: pre }] : [];
+                return extra.concat(act).map(m => `<option value="${escapeHtml(m.name || '')}" ${pre && (m.name || '').toLowerCase() === pre.toLowerCase() ? 'selected' : ''}>${escapeHtml(m.name || '—')}${m.role ? ` (${escapeHtml(m.role)})` : ''}</option>`).join(''); })()}
             </select>
           </div>
           <div class="f-grp"><label>Assign a bay <span style="color:var(--faint);font-weight:500;font-size:11px">(optional)</span></label>
@@ -6200,6 +6217,9 @@ window.openVehicleIntake = function(jobId) {
   const j = (D.jobs || []).find(x => x.id === jobId);
   if (!j) return showToast('Job not found', 'bad');
   const prior = j.intake || {};
+  if (prior.recorded_at) {   // already recorded when the job card was made → permanent record
+    return openModal({ title: `Vehicle intake · ${j.plate || j.id}`, body: _intakeSummaryHTML(prior, jobId), saveLabel: 'Close', onSave: async () => {} });
+  }
   _intakeBuffer = {
     jobId,
     items: { ...Object.fromEntries(INTAKE_DEFAULT_ITEMS.map(i => [i.key, prior.items?.[i.key] ?? i.dflt])) },
@@ -6508,9 +6528,7 @@ function _intakeSummaryHTML(intake, jobId) {
       </div>
     ` : `<div style="color:var(--faint);font-size:13px;text-align:center;padding:10px;margin-bottom:10px">No damage marked at intake.</div>`}
 
-    <div style="text-align:center;margin-top:6px">
-      <button type="button" class="mini-btn" onclick="closeModal();setTimeout(()=>openVehicleIntake('${escapeHtml(jobId)}'),200)">Edit intake</button>
-    </div>
+    <div style="text-align:center;margin-top:8px;font-size:12px;color:var(--faint)">🔒 Locked — the intake and damage report can't be changed once the job card is created.</div>
     <div style="font-size:11px;color:var(--faint);margin-top:8px;text-align:center">Recorded ${escapeHtml((intake.recorded_at || '').slice(0, 16))}${intake.recorded_by ? ' by ' + escapeHtml(intake.recorded_by) : ''}</div>
   `;
 }
@@ -7757,13 +7775,13 @@ async function renderJobs(force = false) {
                     : status === 'In Progress'
                       ? `<button class="mini-btn good" onclick="markRepairDone('${escapeHtml(j.id)}')" title="Technician finished — hand over for QC">Repair done</button>${_isSA ? `<button class="mini-btn" onclick="sendJobEstimate('${escapeHtml(j.id)}')" title="Found something extra mid-repair? Send an additional estimate for approval">Send estimate</button><button class="mini-btn" onclick="shareEstimateLink('${escapeHtml(j.id)}')" title="Send the customer a link to approve/reject on their phone">🔗 Share link</button>` : ''}`
                       : status === 'Awaiting QC'
-                        ? (currentRole() === 'floor_manager' || isAdminRole()
+                        ? (currentRole() === 'floor_manager' || _isSA
                             ? `<button class="mini-btn good" onclick="passQC('${escapeHtml(j.id)}')" title="Test drive + final inspection passed">Pass QC</button>`
                             : '')
                         : status === 'QC Passed'
                           ? `${_isSA ? `<button class="mini-btn good" onclick="openInformClient('${escapeHtml(j.id)}')" title="Confirm pickup time + notify wash team">Inform client</button>` : ''}`
                           : status === 'Client Informed' || status === 'Washing'
-                            ? `<button class="mini-btn good" onclick="markWashReady('${escapeHtml(j.id)}')" title="Washing done — car ready for pickup">Ready for pickup</button>`
+                            ? (currentRole() === 'floor_manager' || _isSA ? `<button class="mini-btn good" onclick="markWashReady('${escapeHtml(j.id)}')" title="Washing done — car ready for pickup">Ready for pickup</button>` : '')
                             : status === 'Ready for Pickup'
                               ? `${_isSA ? `<button class="mini-btn" style="border-color:rgba(37,211,102,.5);color:#25d366" onclick="waReady('${escapeHtml(j.id)}')" title="Tell the customer their car is ready, on WhatsApp"><svg viewBox="0 0 24 24" fill="currentColor" width="12" height="12"><path d="M12.04 2a9.9 9.9 0 0 0-8.4 15.19L2 22l4.94-1.3A9.9 9.9 0 1 0 12.04 2zm4.66 13.24c-.25-.13-1.47-.72-1.7-.8-.23-.09-.4-.13-.56.13-.17.25-.64.8-.79.97-.14.17-.29.19-.54.06-.25-.13-1.05-.39-2-1.23-.74-.66-1.24-1.47-1.38-1.72-.14-.25-.02-.39.11-.51.11-.11.25-.29.38-.44.12-.15.16-.25.25-.42.08-.17.04-.31-.02-.44-.06-.13-.56-1.35-.77-1.85-.2-.48-.4-.42-.56-.42l-.48-.01c-.17 0-.44.06-.67.31-.23.25-.88.86-.88 2.1 0 1.23.9 2.43 1.02 2.6.13.17 1.77 2.7 4.3 3.79.6.26 1.07.41 1.43.53.6.19 1.15.16 1.58.1.48-.07 1.47-.6 1.68-1.18.21-.58.21-1.07.14-1.18-.06-.1-.23-.16-.48-.29z"/></svg>Notify</button>` : ''}${_isSA ? `<button class="mini-btn good" onclick="_dashCheckout('${escapeHtml(j.booking_id)}')" title="Check vehicle out and generate the final invoice">Check out &amp; invoice</button>` : ''}`
                               : status === 'Returned to Advisor'
@@ -7784,10 +7802,13 @@ async function renderJobs(force = false) {
       <td>${statusPill(status)}${_awaitChip(j, status)}</td>
       <td><div class="row-act">
         ${stageBtns}
-        <button class="mini-btn" onclick="openJobForm('${escapeHtml(j.id)}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>Edit</button>
+        ${['Delivered','Cancelled'].includes(status) ? '' : `<button class="mini-btn" onclick="gpJobParts('${escapeHtml(j.id)}')" title="Add parts to this job — from inventory, or request a part"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Parts</button>`}
+        ${currentRole() === 'mechanic'
+          ? `<button class="mini-btn" onclick="openJobForm('${escapeHtml(j.id)}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>View</button>`
+          : `<button class="mini-btn" onclick="openJobForm('${escapeHtml(j.id)}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>Edit</button>`}
         <button class="mini-btn" onclick="printJobCard('${escapeHtml(j.id)}')" title="Print the paper job card that travels with the vehicle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>Print</button>
         ${j.plate ? `<button class="mini-btn" onclick="showQRForPlate('${escapeHtml(j.plate)}')" title="View / print this vehicle's QR sticker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v3M14 21h3M21 17v4"/></svg>QR</button>` : ''}
-        ${_isSA ? `<button class="mini-btn good" onclick="generateInvoice('${escapeHtml(j.id)}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>Invoice</button>` : ''}
+        ${_isSA ? `<button class="mini-btn good" onclick="gpInvoiceBtn('${escapeHtml(j.id)}')" title="${_invIsFinal(j.id) ? 'Open the invoice' : 'Print an estimate, or issue the proper invoice'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>${_invIsFinal(j.id) ? 'Invoice' : 'Est / Invoice'}</button>` : ''}
         ${j.is_insurance ? `<button class="mini-btn warn" onclick="viewInsuranceDoc('${escapeHtml(j.id)}')" title="Generate insurance claim PDF"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>Claim PDF</button>` : ''}
         ${status === 'Delivered' || j.hidden_at ? `<button class="mini-btn" onclick="toggleJobHidden('${escapeHtml(j.id)}')" title="${j.hidden_at ? 'Bring this job card back into the working list' : 'Hide this finished job card from the working list'}">${j.hidden_at ? 'Unhide' : 'Hide'}</button>` : ''}
       </div></td>
@@ -8180,8 +8201,7 @@ window.markJobStatus = async function(jobId, newStatus) {
   // even when a full estimate had been entered.
   if (newStatus === 'Inspected') {
     const named = a => (a || []).filter(x => (x?.name || '').trim()).length;
-    const listed = named(j.est_parts) + named(j.est_services) + named(j.parts);
-    if (!listed && !(await customConfirm('No spares or services are listed on this job yet. Mark as Inspected anyway?', { title: 'Nothing listed', okLabel: 'Mark inspected', danger: false }))) return;
+    // (The parts the car needs are now raised as a parts request straight after this — see the Inspected follow-up.)
   }
   // Re-resolve `j` after the confirm dialog's await — a concurrent device's
   // write can replace D.jobs wholesale while this was awaiting user input,
@@ -8199,7 +8219,7 @@ window.markJobStatus = async function(jobId, newStatus) {
   if (newStatus === 'Inspected') {
     notify({
       kind: 'spares-listed',
-      message: `${j.plate} inspected — ${(j.parts || []).length} spare(s) listed by ${j.mechanic || 'technician'}, price & availability needed`,
+      message: `${j.plate} inspected by ${j.mechanic || 'technician'} — parts request to follow, price & availability needed`,
       target: { role: 'parts_dept' },
       job_id: jobId
     });
@@ -8302,8 +8322,8 @@ window.markRepairDone = async function(jobId) {
 
 // Floor manager signs off after QC (test drive + final inspection). Status → QC Passed.
 window.passQC = async function(jobId) {
-  if (currentRole() !== 'floor_manager' && !isAdminRole()) {
-    return customAlert('Only the Floor Manager can pass QC.', { title: 'Floor Manager only' });
+  if (currentRole() !== 'floor_manager' && !isServiceAdvisorRole()) {
+    return customAlert('Only the Floor Manager or a Service Advisor can pass QC.', { title: 'Floor Manager / Service Advisor only' });
   }
   let j = D.jobs.find(x => x.id === jobId);
   if (!j) return;
@@ -8475,7 +8495,10 @@ window._gpPickupPicked = async function (reqs) {
 
 // Wash team marks the car ready → Ready for Pickup. From here the existing checkout flow
 // runs and generates the final invoice scoped to whatever was actually approved/repaired.
-window.markWashReady = async function(jobId) {
+window.markWashReady = async function(jobId, _auto) {
+  if (!_auto && currentRole() !== 'floor_manager' && !isServiceAdvisorRole()) {
+    return customAlert('Only the Floor Manager or a Service Advisor can mark a car ready for pickup.', { title: 'Floor Manager / Service Advisor only' });
+  }
   const j = D.jobs.find(x => x.id === jobId);
   if (!j) return;
   j.status = 'Ready for Pickup';
@@ -10253,7 +10276,7 @@ window.openJobForm = function(id) {
     parts:    (j.parts   || []).map(p => ({ name: p.name || '', hsn: p.hsn || '', qty: Number(p.qty || 1), unit_price: Number(p.unit_price || 0), disc_pct: Number(p.disc_pct || 0) })),
     charges:  (j.service_charges || []).map(c => ({ name: c.name || '', amount: Number(c.amount || 0) })),
     // Estimation-only lines — quote/planning, NEVER deducted from inventory.
-    est_parts:    (j.est_parts    || []).map(p => ({ name: p.name || '', qty: Number(p.qty || 1), price: Number(p.price || 0), source: p.source || 'manual', taxable: p.taxable !== false, concern_id: p.concern_id || '', concern_title: p.concern_title || '' })),
+    est_parts:    (j.est_parts    || []).map(p => ({ name: p.name || '', qty: Number(p.qty || 1), price: Number(p.price || 0), source: p.source || 'manual', taxable: p.taxable !== false, concern_id: p.concern_id || '', concern_title: p.concern_title || '', part_no: p.part_no || '', vendor: p.vendor || '' })),
     est_services: (j.est_services || []).map(s => ({ name: s.name || '', type: s.type || '', price: Number(s.price || 0), taxable: _svcTaxable(s.taxable) })),
     // Per-concern estimates — each concern is its own quote (items + assignees)
     // that can be sent for approval independently. The final invoice still
@@ -10294,7 +10317,7 @@ window.openJobForm = function(id) {
   // estimates and labour charges; Parts dept (+owner/manager) exclusively adds
   // Parts Used; Workers (mechanics) don't see the estimate sections at all.
   const _canEstimate   = isServiceAdvisorRole();
-  const _canPartsUsed  = canApproveParts();
+  const _canPartsUsed  = canAddJobParts();
   const _canLabour     = isServiceAdvisorRole();
   const _isMechanicRole = currentRole() === 'mechanic';
   const _canEditDvi    = _dviCanEdit();
@@ -10626,7 +10649,7 @@ window._toggleInsurance = function() {
 let _pickPartSelected = new Set();
 let _pickRestOpen = false;   // is the "rest of inventory" group expanded?
 window._jobAddPart = function() {
-  if (!canApproveParts()) return showToast('Only Parts department / Owner can add Parts Used', 'bad');
+  if (!canAddJobParts()) return showToast('Only the Parts department, Service Advisor, Floor Manager or Owner can add parts to a job', 'bad');
   if (!(D.inventory || []).length) {
     return customAlert('Inventory is empty. Add items via the Inventory tab or fulfil a parts request first.', { title: 'No inventory items yet' });
   }
@@ -10742,7 +10765,10 @@ window._jobAddPart = function() {
 function _estLineForPart(item) {
   const nm = String((item && item.name) || '').trim().toLowerCase();
   if (!nm) return null;
-  return ((_editingJob && _editingJob.est_parts) || []).find(p => String(p.name || '').trim().toLowerCase() === nm) || null;
+  const pn = String((item && item.part_no) || '').trim().toLowerCase();
+  const lines = ((_editingJob && _editingJob.est_parts) || []).filter(p => String(p.name || '').trim().toLowerCase() === nm);
+  if (pn) { const hit = lines.find(p => String(p.part_no || '').trim().toLowerCase() === pn) || lines.find(p => !String(p.part_no || '').trim()); return hit || null; }
+  return lines[0] || null;
 }
 function _jobPartRow(item, qty) {
   const e = _estLineForPart(item), ep = e ? Number(e.price) : NaN;
@@ -10781,7 +10807,7 @@ window._jobConfirmAddParts = async function() {
 
 // Scan a barcode from inside the job card → add the matching inventory part.
 window._jobScanPart = function() {
-  if (!canApproveParts()) return showToast('Only Parts department / Owner can add Parts Used', 'bad');
+  if (!canAddJobParts()) return showToast('Only the Parts department, Service Advisor, Floor Manager or Owner can add parts to a job', 'bad');
   openScanner('job-part', (code) => {
     const norm = (code || '').trim().toUpperCase();
     const item = (D.inventory || []).find(p => (p.barcode || '').toUpperCase() === norm);
@@ -10799,7 +10825,7 @@ window._jobScanPart = function() {
 
 // Apply the bulk discount % to every parts row in one go.
 window._jobApplyBulkDiscount = function() {
-  if (!canApproveParts()) return showToast('Only Parts department / Owner can edit Parts Used', 'bad');
+  if (!canAddJobParts()) return showToast('Only Parts department / Owner can edit Parts Used', 'bad');
   const v = Number(document.getElementById('jf-bulkdisc').value);
   if (!Number.isFinite(v) || v < 0 || v > 100) return showToast('Enter a discount between 0 and 100', 'bad');
   _editingJob.parts.forEach(p => { p.disc_pct = v; });
@@ -11457,7 +11483,7 @@ function _updateJobPartsFooter() {
   foot.innerHTML = `Parts taxable: <b style="color:var(--txt)">${cur}${taxable.toFixed(2)}</b> · GST: <b style="color:var(--txt)">${cur}${tax.toFixed(2)}</b> · Parts total: <b style="color:var(--teal)">${cur}${(taxable + tax).toFixed(2)}</b>`;
 }
 window._jobAddCharge = function() { if (!isServiceAdvisorRole()) return showToast('Only Service Advisor / Owner can add labour charges', 'bad'); _editingJob.charges.push({ name: '', amount: 0 }); _drawJobRows(); };
-window._jobRemovePart   = function(idx) { if (!canApproveParts()) return showToast('Only Parts department / Owner can edit Parts Used', 'bad'); _editingJob.parts.splice(idx, 1); _drawJobRows(); };
+window._jobRemovePart   = function(idx) { if (!canAddJobParts()) return showToast('Only Parts department / Owner can edit Parts Used', 'bad'); _editingJob.parts.splice(idx, 1); _drawJobRows(); };
 window._jobRemoveCharge = function(idx) { if (!isServiceAdvisorRole()) return showToast('Only Service Advisor / Owner can edit labour charges', 'bad'); _editingJob.charges.splice(idx, 1); _drawJobRows(); };
 
 // ─── Multi-worker assignment on a job card ───────────────────────────────
@@ -11733,7 +11759,7 @@ function _drawJobRows() {
   // Read-only for anyone without edit rights (Parts Used → parts_dept/owner;
   // Service charges → service advisor/owner) — rows still render so the
   // assigned tech can see what's on the car, but can't change it.
-  const roParts = !canApproveParts();
+  const roParts = !canAddJobParts();
   const roChg   = !isServiceAdvisorRole();
   const partsWrap = document.getElementById('jf-parts-rows');
   if (partsWrap) {
@@ -14120,14 +14146,14 @@ function _openPartReqDetail(reqId) {
             ? `<span style="font-size:11px;color:var(--teal);font-weight:700">${it.from_stock ? '✓ Already in inventory' : '✓ Stocked to inventory'}</span>${act('↶ Undo', it.from_stock ? 'Pending' : 'Ordered', '')}`
             : `${act('↶ Re-open', 'Pending', '')}`;
     }
-    if (isApprover && (it.status === 'Pending' || it.status === 'Ordered') && it.customer_approval !== 'Declined' && _invSameName(it.name).length) {
+    if (isApprover && (it.status === 'Pending' || it.status === 'Ordered') && it.customer_approval !== 'Declined' && _invSameName(it.name, it.part_no).length) {
       buttons = `<button class="mini-btn good" onclick="_prInStock('${escapeHtml(reqId)}','${escapeHtml(it.id)}')" title="A part with this name is in your inventory">✓ Already in inventory</button>` + buttons;
     }
     // Cost/MRP — set once (via _prMarkOrdered) then shown read-only; requester sees them too once ordered.
     const priceVal = (it.price == null || it.price === '') ? '' : String(it.price);
     const costVal  = (it.cost_price == null || it.cost_price === '') ? '' : String(it.cost_price);
-    const priceBlock = (priceVal || costVal || it.vendor)
-      ? `<div style="font-size:11.5px;color:var(--dim);margin-top:4px">${costVal ? `Cost: <b style="color:var(--txt)">₹${escapeHtml(costVal)}</b>` : ''}${costVal && priceVal ? ' · ' : ''}${priceVal ? `MRP: <b style="color:var(--txt)">₹${escapeHtml(priceVal)}</b>` : ''}${it.vendor ? `${(costVal||priceVal) ? ' · ' : ''}Vendor: <b style="color:var(--txt)">${escapeHtml(it.vendor)}</b>` : ''}</div>`
+    const priceBlock = (priceVal || costVal || it.vendor || it.part_no)
+      ? `<div style="font-size:11.5px;color:var(--dim);margin-top:4px">${it.part_no ? `Part no: <b style="color:var(--txt)">${escapeHtml(it.part_no)}</b>${(costVal||priceVal||it.vendor) ? ' · ' : ''}` : ''}${costVal ? `Cost: <b style="color:var(--txt)">₹${escapeHtml(costVal)}</b>` : ''}${costVal && priceVal ? ' · ' : ''}${priceVal ? `MRP: <b style="color:var(--txt)">₹${escapeHtml(priceVal)}</b>` : ''}${it.vendor ? `${(costVal||priceVal) ? ' · ' : ''}Vendor: <b style="color:var(--txt)">${escapeHtml(it.vendor)}</b>` : ''}</div>`
       : '';
     // Quick estimate-price box — separate from the Ordered/Received pipeline
     // above. Lets the parts dept price an item and push it straight onto the
@@ -14140,8 +14166,11 @@ function _openPartReqDetail(reqId) {
            ${(it.customer_approval === 'Declined' || it.customer_approval === 'Approved') ? `<span style="font-size:10.5px;color:var(--faint)">changing the price sends it back to Pending</span>` : ''}
          </div>`
       : '';
+    const _ca = it.customer_approval;
+    const _bg = _ca === 'Approved' ? 'rgba(52,178,123,.16)' : _ca === 'Declined' ? 'rgba(239,68,68,.15)' : 'var(--bg2)';
+    const _bd = _ca === 'Approved' ? 'rgba(52,178,123,.6)' : _ca === 'Declined' ? 'rgba(239,68,68,.6)' : 'var(--brd)';
     return `
-      <div style="display:flex;align-items:flex-start;gap:12px;padding:11px 14px;background:var(--bg2);border:1px solid var(--brd);border-radius:9px;margin-bottom:7px">
+      <div style="display:flex;align-items:flex-start;gap:12px;padding:12px 16px;background:${_bg};border:1px solid ${_bd};border-radius:10px;margin-bottom:8px">
         <div style="flex:1;min-width:0">
           <div style="font-weight:700;color:var(--txt);font-size:13.5px">${escapeHtml(it.name)} ${_prCanEditQty(r, it)
             ? `<label style="font-weight:500;color:var(--faint);font-size:12px;white-space:nowrap;margin-left:4px">× <input type="number" min="1" step="1" value="${escapeHtml(String(it.qty))}" aria-label="Quantity of ${escapeHtml(it.name)}" onchange="_prSetQty('${escapeHtml(reqId)}','${escapeHtml(it.id)}',this.value)" style="width:70px;padding:4px 7px;border-radius:6px;border:1px solid var(--brd2);background:var(--bg);color:var(--txt);font-size:13px"></label>`
@@ -14155,9 +14184,11 @@ function _openPartReqDetail(reqId) {
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${buttons}</div>
       </div>`;
   };
+  const _meId = (currentWorker && currentWorker.id) || '___', _meName = (currentWorker && currentWorker.name) || '___';
+  const canAdd = isApprover || isServiceAdvisorRole() || r.requested_by_id === _meId || r.requested_by === _meName;
   const bulk = isApprover
     ? `<div style="padding:10px 12px;background:var(--bg2);border:1px solid var(--brd);border-radius:9px;margin-bottom:14px;font-size:12.5px;color:var(--faint)">Mark each item ordered (cost + MRP) or received (shelf location) individually below — bulk actions were removed since both steps now need item-specific details.</div>`
-    : `<div style="padding:10px 12px;background:var(--bg2);border:1px solid var(--brd);border-radius:9px;margin-bottom:14px;font-size:12.5px;color:var(--faint)">Read-only view — only the Parts department can order or receive parts.</div>`;
+    : `<div style="padding:10px 12px;background:var(--bg2);border:1px solid var(--brd);border-radius:9px;margin-bottom:14px;font-size:12.5px;color:var(--faint)">${canAdd ? 'Only the Parts department can order or receive parts. You can add more parts to this request with the bar at the bottom.' : 'Read-only view — only the Parts department can order or receive parts.'}</div>`;
 
   const linkedJob = r.job_id ? (D.jobs || []).find(x => x.id === r.job_id) : null;
   const vin = r.vin || linkedJob?.vin || '';
@@ -14176,16 +14207,18 @@ function _openPartReqDetail(reqId) {
       </div>
       ${bulk}
       ${_estRequestBar(r, linkedJob)}
-      ${items.map(itemRow).join('')}
-      ${isApprover ? `<div style="display:flex;gap:8px;align-items:center;margin-top:10px;padding-top:10px;border-top:1px dashed var(--brd2)">
-        <input type="text" id="pr-newitem-name" placeholder="Part name…" style="flex:1;padding:8px 10px;border-radius:6px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:13px" />
-        <input type="number" id="pr-newitem-qty" min="1" step="1" value="1" style="width:70px;padding:8px 10px;border-radius:6px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:13px" />
-        <button type="button" class="mini-btn" onclick="_prAddItemToExisting('${escapeHtml(reqId)}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" width="12" height="12"><path d="M12 5v14M5 12h14"/></svg>Add part to this request</button>
+      ${items.filter(it => it.customer_approval !== 'Declined').map(itemRow).join('')}
+      ${items.some(it => it.customer_approval === 'Declined') ? `<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:700;font-size:13px;color:var(--red);padding:8px 2px">Rejected by customer (${items.filter(it => it.customer_approval === 'Declined').length})</summary><div style="margin-top:8px">${items.filter(it => it.customer_approval === 'Declined').map(itemRow).join('')}</div></details>` : ''}
+      ${canAdd ? `<div style="display:flex;gap:8px;align-items:center;margin-top:12px;padding:12px 0 2px;border-top:1px dashed var(--brd2);position:sticky;bottom:0;background:var(--surf);box-shadow:0 24px 0 var(--surf);z-index:3">
+        <input type="text" id="pr-newitem-name" placeholder="Add a part — type the name…" onkeydown="if(event.key==='Enter'){event.preventDefault();_prAddItemToExisting('${escapeHtml(reqId)}')}" style="flex:1;padding:11px 13px;border-radius:9px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:14px" />
+        <input type="number" id="pr-newitem-qty" min="1" step="1" value="1" title="Quantity" onkeydown="if(event.key==='Enter'){event.preventDefault();_prAddItemToExisting('${escapeHtml(reqId)}')}" style="width:84px;padding:11px 12px;border-radius:9px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:14px" />
+        <button type="button" class="mini-btn" onclick="_prAddItemToExisting('${escapeHtml(reqId)}')" aria-label="Add part" style="width:46px;height:42px;font-size:22px;line-height:1;padding:0;justify-content:center">+</button>
       </div>
       <div style="font-size:11px;color:var(--faint);margin-top:6px">Found something extra while working on this vehicle? Add it here instead of raising a whole new request — it enables partial/staged estimation without losing what's already priced.</div>` : ''}
       <div style="font-size:11px;color:var(--faint);margin-top:10px;line-height:1.5">Items marked <b>Received</b> are automatically added to inventory (matched by name — existing items get their qty incremented, new names create a fresh inventory record) using the cost/MRP and shelf location you entered.</div>`,
     footHtml: `<div style="flex:1"></div>
-      <button class="fbtn fbtn-cancel" onclick="closeSubModal()">Close</button>`
+      <button class="fbtn fbtn-cancel" onclick="closeSubModal()">Close</button>`,
+    size: '1040px'
   });
 }
 window._openPartReqDetail = _openPartReqDetail;
@@ -14233,9 +14266,9 @@ window.openJobFromPartReq = function (reqId) {
 // Enables partial estimation: earlier items can already be priced/ordered
 // while a newly-added one is still Pending.
 window._prAddItemToExisting = async function(reqId) {
-  if (!canApproveParts()) return showToast('Only the Parts department can edit requests', 'bad');
   const r = D.parts_requests.find(x => x.id === reqId);
   if (!r) return showToast('Request not found', 'bad');
+  if (!(canApproveParts() || isServiceAdvisorRole() || r.requested_by_id === (currentWorker && currentWorker.id) || r.requested_by === (currentWorker && currentWorker.name))) return showToast('Only the person who raised this request, the Service Advisor or the Parts department can add to it', 'bad');
   const nameInp = document.getElementById('pr-newitem-name');
   const qtyInp  = document.getElementById('pr-newitem-qty');
   const name = (nameInp?.value || '').trim();
@@ -14269,6 +14302,20 @@ window._prAddItemToExisting = async function(reqId) {
 // mark it Ordered. Replaces the old Approve/Decline gate — moving to Ordered
 // is now a direct action, but the item can't be ordered until both prices
 // are captured (needed later so estimate pricing auto-populates from stock).
+// Vendor picker (preferred vendors + "Other…"), used when ordering and when pricing onto an estimate.
+function _vendorFieldHtml(id, current) {
+  const vendors = (D.settings?.preferred_vendors || []);
+  const cur = String(current || '').trim(), known = vendors.some(v => v.toLowerCase() === cur.toLowerCase());
+  return `<select id="${id}" onchange="document.getElementById('${id}-other').style.display = this.value === '__other__' ? '' : 'none'">
+      <option value="">— Choose a vendor —</option>
+      ${vendors.map(v => `<option value="${escapeHtml(v)}" ${known && v.toLowerCase() === cur.toLowerCase() ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
+      <option value="__other__" ${cur && !known ? 'selected' : ''}>Other…</option></select>
+    <input id="${id}-other" type="text" placeholder="Vendor name…" value="${cur && !known ? escapeHtml(cur) : ''}" style="${cur && !known ? '' : 'display:none;'}margin-top:8px" />`;
+}
+function _vendorFieldValue(id) {
+  const v = document.getElementById(id)?.value || '';
+  return v === '__other__' ? (document.getElementById(id + '-other')?.value || '').trim() : v;
+}
 window._prMarkOrdered = async function(reqId, itemId) {
   if (!canApproveParts()) return showToast('Only the Parts department can order parts', 'bad');
   const r = D.parts_requests.find(x => x.id === reqId);
@@ -14291,13 +14338,9 @@ window._prMarkOrdered = async function(reqId, itemId) {
         <div class="f-grp"><label>Cost price (₹) <span class="req">*</span></label><input id="po-cost" type="number" min="0" step="0.01" autofocus /></div>
         <div class="f-grp"><label>MRP / Selling price (₹) <span class="req">*</span></label><input id="po-mrp" type="number" min="0" step="0.01" /></div>
       </div>
-      <div class="f-grp"><label>Vendor</label>
-        <select id="po-vendor" onchange="document.getElementById('po-vendor-other').style.display = this.value === '__other__' ? '' : 'none'">
-          <option value="">— Not specified —</option>
-          ${vendors.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('')}
-          <option value="__other__">Other…</option>
-        </select>
-        <input id="po-vendor-other" type="text" placeholder="Vendor name…" style="display:none;margin-top:8px" />
+      <div class="f-row">
+        <div class="f-grp"><label>Part number <span class="req">*</span></label><input id="po-pn" type="text" value="${escapeHtml(it.part_no || '')}" placeholder="e.g. 04465-0K240" autocomplete="off" /></div>
+        <div class="f-grp"><label>Vendor <span class="req">*</span></label>${_vendorFieldHtml('po-vendor', it.vendor)}</div>
       </div>
       <div class="f-err" id="po-err"></div>`,
     footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Cancel</button>
@@ -14312,9 +14355,11 @@ window._prConfirmOrdered = async function(reqId, itemId) {
     if (err) err.textContent = 'Enter both a cost price and an MRP greater than 0.';
     return;
   }
-  const vendorSel = document.getElementById('po-vendor')?.value || '';
-  const vendor = vendorSel === '__other__' ? (document.getElementById('po-vendor-other')?.value || '').trim() : vendorSel;
-  await setPartStatus(reqId, 'Ordered', itemId, { cost_price: cost, price: mrp, vendor });
+  const partNo = (document.getElementById('po-pn')?.value || '').trim();
+  const vendor = _vendorFieldValue('po-vendor');
+  if (!partNo) { if (err) err.textContent = 'Enter the part number.'; return; }
+  if (!vendor) { if (err) err.textContent = 'Choose or type the vendor.'; return; }
+  await setPartStatus(reqId, 'Ordered', itemId, { cost_price: cost, price: mrp, vendor, part_no: partNo });
   closeSubModal();
 };
 
@@ -14435,6 +14480,7 @@ async function renderRequestParts(force = false) {
         <td>${anyPriced ? `<b style="color:var(--teal)">${cur}${estTotal.toLocaleString('en-IN')}</b>` : '<span style="color:var(--faint);font-size:12px">—</span>'}</td>
         <td>${statusPill(s)}</td>
         <td><div class="row-act">
+          <button class="mini-btn" onclick="openPartReqDetail('${escapeHtml(r.id)}')">View / add</button>
           ${s === 'Pending' ? `<button class="mini-btn danger" onclick="deletePartRequest('${escapeHtml(r.id)}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>Cancel</button>` : '<span style="color:var(--faint);font-size:12px">—</span>'}
         </div></td>
       </tr>`;
@@ -14457,10 +14503,11 @@ window.openPartRequestForm = function(prefill) {
       ? prefill.items.map(it => ({ name: it.name || '', qty: Math.max(1, Number(it.qty || 1)), concern_id: it.concern_id || '', concern_title: it.concern_title || '' }))
       : prefill.part_name
         ? [{ name: prefill.part_name, qty: prefill.qty || 1, concern_id: '', concern_title: '' }]   // legacy single-item prefill
-        : [{ name: '', qty: 1, concern_id: '', concern_title: '' }]
+        : []
   };
   openModal({
     title: 'Request parts',
+    wide: 'xl',
     body: `
       <div class="f-row">
         <div class="f-grp"><label>For job (optional)</label>
@@ -14475,11 +14522,13 @@ window.openPartRequestForm = function(prefill) {
           <select id="pf-urg"><option>Low</option><option selected>Normal</option><option>High</option><option>Critical</option></select></div>
       </div>
       <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--brd)">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-          <div style="font-family:var(--fd);font-weight:700;font-size:14px">Items to request</div>
-          <button type="button" class="mini-btn" onclick="_prAddItem()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Add item</button>
-        </div>
+        <div style="font-family:var(--fd);font-weight:700;font-size:14px;margin-bottom:8px">Items to request</div>
         <div id="pf-items"></div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:10px;padding:10px 0 2px;position:sticky;bottom:0;background:var(--surf);box-shadow:0 24px 0 var(--surf);z-index:3">
+          <input id="pf-newname" type="text" autocomplete="off" placeholder="Part name — type it, then press + or Enter" style="flex:1;padding:12px 14px;border-radius:9px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:14.5px" onkeydown="if(event.key==='Enter'){event.preventDefault();_prAddItem()}" />
+          <input id="pf-newqty" type="number" min="1" step="1" value="1" title="Quantity" style="width:90px;padding:12px;border-radius:9px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:14.5px" onkeydown="if(event.key==='Enter'){event.preventDefault();_prAddItem()}" />
+          <button type="button" class="mini-btn good" aria-label="Add part" onclick="_prAddItem()" style="width:48px;height:46px;font-size:24px;line-height:1;padding:0;justify-content:center">+</button>
+        </div>
         <div style="font-size:11.5px;color:var(--faint);margin-top:6px">Tip: parts you've stocked before will autocomplete. New parts will be added to your inventory when the request is marked fulfilled.</div>
       </div>
       <div class="f-row r1" style="margin-top:14px">
@@ -14550,13 +14599,20 @@ window._scanIntoPartRequest = function() {
   }, "Scan the vehicle's QR");
 };
 
-window._prAddItem    = function()   { _editingPartReq.items.push({ name: '', qty: 1 }); _prDrawItems(); };
+window._prAddItem    = function()   {
+  const n = document.getElementById('pf-newname'), q = document.getElementById('pf-newqty');
+  const name = ((n && n.value) || '').trim();
+  if (!name) { if (n) n.focus(); return showToast('Type the part name first', 'bad'); }
+  _editingPartReq.items.push({ name, qty: Math.max(1, Number(q && q.value) || 1), concern_id: '', concern_title: '' });
+  if (n) { n.value = ''; n.focus(); } if (q) q.value = 1;
+  _prDrawItems();
+};
 window._prRemoveItem = function(i)  { _editingPartReq.items.splice(i, 1); _prDrawItems(); };
 function _prDrawItems() {
   const wrap = document.getElementById('pf-items');
   if (!wrap) return;
   if (!_editingPartReq.items.length) {
-    wrap.innerHTML = `<div style="padding:14px;background:var(--bg2);border:1px dashed var(--brd2);border-radius:9px;color:var(--faint);text-align:center;font-size:13px">No items yet. Click "Add item" above.</div>`;
+    wrap.innerHTML = `<div style="padding:22px;background:var(--bg2);border:1px dashed var(--brd2);border-radius:10px;color:var(--faint);text-align:center;font-size:13.5px">No parts added yet — type a name in the bar below and press <b>+</b>.</div>`;
     return;
   }
   const concerns = _prJobConcerns();
@@ -14590,6 +14646,7 @@ function _prDrawItems() {
 
 async function savePartRequest() {
   if (!currentWorker) throw new Error('You must be signed in as a worker');
+  { const _n = document.getElementById('pf-newname'); if (_n && _n.value.trim()) _prAddItem(); }   // a part typed but not yet "+"-ed is added too
   const items = (_editingPartReq?.items || [])
     .filter(it => (it.name || '').trim() && Number(it.qty) > 0)
     .map(it => ({
@@ -14700,6 +14757,7 @@ window.setPartStatus = async function(reqId, status, itemId, extra) {
       if (extra.cost_price != null) it.cost_price = extra.cost_price;
       if (extra.price != null)      it.price      = extra.price;
       if (extra.vendor)             it.vendor     = extra.vendor;
+      if (extra.part_no)            it.part_no    = extra.part_no;
       // Now that this part has a price, auto-populate it into the linked
       // job's Estimate section — no manual "From priced request" pull needed.
       if (_prAutoAddToJobEstimate(r, it)) jobsTouched = true;
@@ -14712,7 +14770,7 @@ window.setPartStatus = async function(reqId, status, itemId, extra) {
       if (extra?.location) it.location = extra.location;
       if (extra?.supplier) it.supplier = extra.supplier;
       if (extra?.barcode)  it.barcode  = extra.barcode;
-      const existing = _invFind(name, it.supplier || it.vendor);
+      const existing = _invFind(name, it.supplier || it.vendor, it.part_no);
       if (existing) {
         existing.qty = Math.max(0, Number(existing.qty || 0)) + qty;
         existing.updated_at = nowStr();
@@ -14724,12 +14782,13 @@ window.setPartStatus = async function(reqId, status, itemId, extra) {
         if (it.location) existing.location = it.location;
         if ((it.supplier || it.vendor) && !_invVendorKey(existing)) existing.supplier = it.supplier || it.vendor;
         if (it.barcode && !existing.barcode)   existing.barcode  = it.barcode;
+        if (it.part_no && !existing.part_no)   existing.part_no  = it.part_no;
         stockAdds.push(`${name} +${qty}`);
       } else {
         D.inventory.push({
           id: uid('inv'), name, qty, unit: 'pcs', category: '',
           sell_price: it.price || 0, cost_price: it.cost_price || 0, hsn: '',
-          low_stock_threshold: 0, location: it.location || '', supplier: it.supplier || it.vendor || '', barcode: it.barcode || '',
+          low_stock_threshold: 0, location: it.location || '', supplier: it.supplier || it.vendor || '', barcode: it.barcode || '', part_no: it.part_no || '',
           created_at: nowStr(), added_via: 'parts-request', source_request_id: r.id
         });
         stockAdds.push(`${name} (new)`);
@@ -14844,15 +14903,15 @@ window._prSetQty = async function (reqId, itemId, value) {
 };
 
 // ── "Already in inventory": the part asked for is one we stock (same name) ──
-function _invSameName(name) {
-  const k = String(name || '').trim().toLowerCase();
-  return k ? (D.inventory || []).filter(x => _invNameKey(x) === k) : [];
+function _invSameName(name, partNo) {
+  const k = String(name || '').trim().toLowerCase(), pk = String(partNo || '').trim().toLowerCase();
+  return k ? (D.inventory || []).filter(x => _invNameKey(x) === k && (!pk || !_invPnKey(x) || _invPnKey(x) === pk)) : [];
 }
 window._prInStock = function (reqId, itemId) {
   if (!canApproveParts()) return showToast('Only the Parts department can do this', 'bad');
   const r = D.parts_requests.find(x => x.id === reqId); if (!r) return showToast('Request not found', 'bad');
   const it = _prRequestItems(r).find(x => x.id === itemId); if (!it) return showToast('Item not found', 'bad');
-  const found = _invSameName(it.name); if (!found.length) return showToast('That part is no longer in the inventory', 'bad');
+  const found = _invSameName(it.name, it.part_no); if (!found.length) return showToast('That part is no longer in the inventory', 'bad');
   const asked = Math.max(1, Number(it.qty || 1));
   const label = x => `${x.name}${(x.supplier || x.vendor) ? ' · ' + (x.supplier || x.vendor) : ''} — ${Number(x.qty || 0)} in stock${x.location ? ' · ' + x.location : ''}`;
   _openSubModal({
@@ -14933,13 +14992,18 @@ function _prAutoAddToJobEstimate(r, it) {
   // customer's approve/reject decision on that estimate — starts Pending.
   if (!it.customer_approval) it.customer_approval = 'Pending';
   j.est_parts = j.est_parts || [];
-  const existing = j.est_parts.find(p => (p.name || '').trim().toLowerCase() === name.toLowerCase());
+  const pk = String(it.part_no || '').trim().toLowerCase();
+  const existing = j.est_parts.find(p => (p.name || '').trim().toLowerCase() === name.toLowerCase()
+    && (!pk || !String(p.part_no || '').trim() || String(p.part_no).trim().toLowerCase() === pk));   // different part number → separate line
   if (existing) {
     // Keep whatever qty the advisor may have already adjusted — just sync price.
-    if (existing.price !== Number(it.price)) { existing.price = Number(it.price); return true; }
-    return false;
+    let ch = false;
+    if (it.part_no && existing.part_no !== it.part_no) { existing.part_no = it.part_no; ch = true; }
+    if (it.vendor && existing.vendor !== it.vendor) { existing.vendor = it.vendor; ch = true; }
+    if (existing.price !== Number(it.price)) { existing.price = Number(it.price); ch = true; }
+    return ch;
   }
-  j.est_parts.push({ id: uid('est'), name, qty: Number(it.qty || 1), price: Number(it.price), source: 'approved-request', concern_id: it.concern_id || '', concern_title: it.concern_title || '' });
+  j.est_parts.push({ id: uid('est'), name, qty: Number(it.qty || 1), price: Number(it.price), source: 'approved-request', part_no: it.part_no || '', vendor: it.vendor || '', concern_id: it.concern_id || '', concern_title: it.concern_title || '' });
   return true;
 }
 
@@ -15038,9 +15102,12 @@ window._prRequestItems = _prRequestItems;
 // stock lines (different cost, different shelf, different stock count).
 const _invVendorKey = (i) => String((i && (i.supplier || i.vendor)) || '').trim().toLowerCase();
 const _invNameKey   = (i) => String((i && i.name) || '').trim().toLowerCase();
-function _invFind(name, vendor) {
-  const nk = String(name || '').trim().toLowerCase(), vk = String(vendor || '').trim().toLowerCase();
-  const same = (D.inventory || []).filter(x => _invNameKey(x) === nk);
+const _invPnKey = (i) => String((i && (i.part_no || i.partNo)) || '').trim().toLowerCase();
+function _invFind(name, vendor, partNo) {
+  const nk = String(name || '').trim().toLowerCase(), vk = String(vendor || '').trim().toLowerCase(), pk = String(partNo || '').trim().toLowerCase();
+  let same = (D.inventory || []).filter(x => _invNameKey(x) === nk);
+  // Same name but a DIFFERENT part number is a different part → its own stock line.
+  if (pk) same = same.filter(x => !_invPnKey(x) || _invPnKey(x) === pk);
   if (!same.length) return null;
   const exact = same.find(x => _invVendorKey(x) === vk);
   if (exact) return exact;
@@ -20969,7 +21036,7 @@ async function renderWorkload(force = false) {
         uid: wsUid(), enabled: !!c.enabled, slug: c.slug, name: s.workshop_name || userProfile?.workshop_name || '',
         city: s.city || '', country: ctry().code, address: (s.address || '').split('\n')[0].slice(0, 120), phone: s.phone || '', welcome: (c.welcome || '').slice(0, 300),
         services: (c.services || []).slice(0, 40), hours: c.hours, breaks: c.breaks || [], blocks: (c.blocks || []).filter(b => b.date >= today).slice(0, 120).concat(typeof window.gpHolidayBlocks === 'function' ? window.gpHolidayBlocks() : []), closures: typeof window.gpClosures === 'function' ? window.gpClosures() : [],
-        loaner: !!(c.enabled && (s.loaners || {}).enabled && (s.loaners || {}).offer_online), self_service: !!(c.enabled && c.selfService), cutoff_h: +c.cutoffH >= 0 ? +c.cutoffH : 24, slotMins: +c.slotMins || 30, capacity: +c.capacity || 1, minNoticeH: +c.minNoticeH >= 0 ? +c.minNoticeH : 2, maxDays: +c.maxDays || 30,
+        loaner: !!(c.enabled && (s.loaners || {}).enabled && (s.loaners || {}).offer_online), self_service: !!(c.enabled && c.selfService), cutoff_h: +c.cutoffH >= 0 ? +c.cutoffH : 24, slotMins: +c.slotMins || 30, lastSlot: /^\d{2}:\d{2}$/.test(c.lastSlot || '') ? c.lastSlot : '', capacity: +c.capacity || 1, minNoticeH: +c.minNoticeH >= 0 ? +c.minNoticeH : 2, maxDays: +c.maxDays || 30,
         tz: c.tz || tzNow(), busy: busyMap(c), brand: await window.obBrand(), vehicles: compactVehicleDB(), updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       };
       await fbDb.collection('public_booking').doc(c.slug).set(doc);
@@ -21042,6 +21109,9 @@ async function renderWorkload(force = false) {
         <div class="f-grp"><label>Minimum notice (hours)</label><input type="number" id="ob-notice" min="0" max="168" value="${+c.minNoticeH >= 0 ? +c.minNoticeH : 2}"></div>
       </div>
       <div class="f-row r3">
+        <div class="f-grp"><label>Last appointment starts at</label><input type="time" id="ob-last" value="${esc(c.lastSlot || '')}"><div style="font-size:11.5px;color:var(--faint);margin-top:4px">No online slot after this time. Leave empty to offer slots until closing.</div></div>
+      </div>
+      <div class="f-row r3">
         <div class="f-grp"><label>How far ahead (days)</label><input type="number" id="ob-days" min="1" max="90" value="${+c.maxDays || 30}"></div>
         <div class="f-grp" style="grid-column:span 2"><label style="display:flex;align-items:center;gap:8px;margin-top:22px"><input type="checkbox" id="ob-auto" ${c.autoAccept ? 'checked' : ''} style="width:16px;height:16px"> Auto-accept requests that fit a free slot <span style="color:var(--faint);font-weight:500">(while the app is open)</span></label></div>
         <div class="f-grp" style="grid-column:span 2"><label style="display:flex;align-items:flex-start;gap:8px"><input type="checkbox" id="ob-self" ${c.selfService && c.enabled ? 'checked' : ''} ${c.enabled ? '' : 'disabled'} style="width:16px;height:16px;margin-top:2px"> <span>Let customers reschedule or cancel their own booking <span style="color:var(--faint);font-weight:500;display:block;font-size:12px;margin-top:2px">Adds a "change or cancel" link to the booking emails. They can only do it up to <input id="ob-cutoff" type="number" min="0" max="168" value="${+c.cutoffH >= 0 ? +c.cutoffH : 24}" style="width:64px;padding:3px 6px;display:inline-block"> hours before the slot, and move it once. Needs online booking switched on.</span></span></label></div>
@@ -21103,7 +21173,7 @@ async function renderWorkload(force = false) {
     const next = Object.assign({}, prev, {
       enabled, slug, welcome: v('ob-welcome').trim(), tz: prev.tz || tzNow(), brandColor: document.getElementById('ob-brand-default').checked ? '' : v('ob-brand'),
       services: v('ob-services').split('\n').map(x => x.trim()).filter(Boolean).slice(0, 40), hours, breaks: bf ? [{ from: bf, to: bt }] : [],
-      slotMins: +v('ob-slot') || 30, capacity: Math.max(1, +v('ob-cap') || 1), minNoticeH: Math.max(0, +v('ob-notice') || 0),
+      lastSlot: /^\d{2}:\d{2}$/.test(v('ob-last')) ? v('ob-last') : '', slotMins: +v('ob-slot') || 30, capacity: Math.max(1, +v('ob-cap') || 1), minNoticeH: Math.max(0, +v('ob-notice') || 0),
       maxDays: Math.min(90, Math.max(1, +v('ob-days') || 30)), autoAccept: document.getElementById('ob-auto').checked, selfService: document.getElementById('ob-enabled').checked && document.getElementById('ob-self').checked, cutoffH: Math.min(168, Math.max(0, +(document.getElementById('ob-cutoff').value) >= 0 ? +document.getElementById('ob-cutoff').value : 24)), blocks: blocksDraft || []
     });
     msg.style.color = 'var(--faint)'; msg.textContent = 'Saving…';
@@ -28350,9 +28420,9 @@ All mechanics|सभी मैकेनिक|सर्व मेकॅनिक
     { k: 'est', who: () => SA(), run: j => openClientDecision(j.id), re: /openClientDecision/ },
     { k: 'appr', who: TECH, run: j => markJobStatus(j.id, 'In Progress'), re: /markJobStatus\([^)]*'In Progress'/ },
     { k: 'prog', who: j => (role() === 'mechanic' ? mineJob(j) : true), run: j => markRepairDone(j.id), re: /markRepairDone/ },
-    { k: 'qc', who: () => role() === 'floor_manager' || ADM(), run: j => passQC(j.id), re: /passQC/ },
+    { k: 'qc', who: () => role() === 'floor_manager' || SA(), run: j => passQC(j.id), re: /passQC/ },
     { k: 'qcp', who: () => SA(), run: j => openInformClient(j.id), re: /openInformClient/ },
-    { k: 'wash', who: () => true, run: j => markWashReady(j.id), re: /markWashReady/ },
+    { k: 'wash', who: () => role() === 'floor_manager' || SA(), run: j => markWashReady(j.id), re: /markWashReady/ },
     { k: 'ready', who: () => SA(), run: j => _dashCheckout(j.booking_id), re: /_dashCheckout/ }
   ];
   const IDX = { 'Awaiting Assignment': 0, 'Technician Assigned': 1, 'Inspected': 2, 'Estimate Sent': 3, 'Estimate Approved': 4, 'Estimate Approved (Partial)': 4, 'In Progress': 5, 'Awaiting QC': 6, 'QC Passed': 7, 'Client Informed': 8, 'Washing': 8, 'Ready for Pickup': 9 };
@@ -28432,7 +28502,7 @@ All mechanics|सभी मैकेनिक|सर्व मेकॅनिक
     if (washBusy || !FLOW().skip_wash || !SA() || !currentWorker) return;
     const j = (D.jobs || []).find(x => x.status === 'Client Informed' && !x.gp8_wash_auto && !x.hidden_at); if (!j) return;
     washBusy = true;
-    try { j.gp8_wash_auto = nowStr(); await wsSave('jobs', D.jobs); await window.markWashReady(j.id); } catch (e) { console.warn('[gp8 skip wash]', e); } finally { washBusy = false; }
+    try { j.gp8_wash_auto = nowStr(); await wsSave('jobs', D.jobs); await window.markWashReady(j.id, true); } catch (e) { console.warn('[gp8 skip wash]', e); } finally { washBusy = false; }
   }
 
   // ───────── tab ─────────
@@ -28649,6 +28719,226 @@ All mechanics|सभी मैकेनिक|सर्व मेकॅनिक
     const run = () => { try { decorate(); addExport(); } catch (e) { console.warn('[jobs qol]', e); } };
     Promise.resolve(r).then(run, run); run();
     return r;
+  };
+})();
+</script>
+<script>
+// Job card workflow additions: view-only job card for workers (+ "what I did" notes), direct "Parts" button,
+// part number + vendor when pricing onto an estimate, and the parts request that follows "Mark inspected".
+(function () {
+  const esc = s => escapeHtml(String(s == null ? '' : s));
+  const jobOf = id => (D.jobs || []).find(x => x.id === id);
+  const isWorker = () => { try { return currentRole() === 'mechanic'; } catch (_) { return false; } };
+
+  // ── Parts button (every role): staff who can add parts choose inventory or request; workers go straight to a request ──
+  window.gpJobParts = function (jobId) {
+    const j = jobOf(jobId); if (!j) return;
+    if (!canAddJobParts()) return openPartRequestForm({ job_id: jobId });
+    const EST = ['Awaiting Assignment', 'Awaiting Approval', 'Technician Assigned', 'Inspected', 'Estimate Sent', 'Estimate Approved', 'Estimate Approved (Partial)'];
+    const ready = !EST.includes(j.status || 'Awaiting Assignment');
+    const card = (on, title, sub, fn) => `<button type="button" ${on ? '' : 'disabled'} onclick="${fn}" style="display:block;width:100%;text-align:left;padding:16px 18px;margin-bottom:10px;border-radius:12px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);cursor:${on ? 'pointer' : 'not-allowed'};opacity:${on ? 1 : .5};font-family:var(--fb)"><div style="font-weight:700;font-size:14.5px">${title}</div><div style="font-size:12.5px;color:var(--faint);margin-top:4px;line-height:1.5">${sub}</div></button>`;
+    _openSubModal({
+      title: `Add parts · ${j.plate || ''}`, size: '520px',
+      bodyHtml: card(ready, 'From inventory', 'Pick parts that are in stock. A part that is on the estimate goes on at the <b>estimate price</b>, even if the stock price is different.', `gpPartsFromInventory('${esc(jobId)}')`)
+        + card(true, 'Request a part', 'Ask the Parts department to order or find it. Once priced it goes onto this car’s estimate.', `closeSubModal();openPartRequestForm({job_id:'${esc(jobId)}'})`)
+        + (ready ? '' : `<div style="font-size:12px;color:var(--faint);line-height:1.5">Stock parts can be added to the job once the repair has started. Until then, request the part so it can be priced onto the estimate.</div>`),
+      footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Close</button>`
+    });
+  };
+  window.gpPartsFromInventory = async function (jobId) {
+    closeSubModal();
+    await openJobForm(jobId);
+    setTimeout(() => { try { _jobAccSetState('jf-sec-parts', true); } catch (_) {} try { _jobAddPart(); } catch (e) { console.warn(e); } }, 450);
+  };
+
+  // ── Pricing an item onto the estimate now asks for the part number and the vendor ──
+  const _core = window._prSetPrice;
+  if (typeof _core === 'function') {
+    window._prSetPrice = async function (reqId, itemId) {
+      if (!canApproveParts()) return showToast('Only the Parts department can set prices', 'bad');
+      const r = D.parts_requests.find(x => x.id === reqId); if (!r) return showToast('Request not found', 'bad');
+      const inp = document.getElementById('pr-est-' + itemId), n = Number(inp && inp.value);
+      if (!inp || inp.value === '' || !Number.isFinite(n) || n < 0) return showToast('Enter a price (0 or more)', 'bad');
+      r.items = _prRequestItems(r);
+      const it = r.items.find(x => x.id === itemId); if (!it) return showToast('Item not found', 'bad');
+      _openSubModal({
+        title: `Add to estimate · ${it.name}`, size: '520px',
+        bodyHtml: `<div style="font-size:13px;color:var(--dim);margin-bottom:12px">Price: <b style="color:var(--txt)">${esc(_cur().trim())} ${esc(n)}</b> × ${esc(it.qty || 1)}</div>
+          <div class="f-grp"><label>Part number <span class="req">*</span></label><input id="es-pn" type="text" value="${esc(it.part_no || '')}" placeholder="e.g. 04465-0K240" autocomplete="off" autofocus /></div>
+          <div class="f-grp"><label>Vendor <span class="req">*</span></label>${_vendorFieldHtml('es-vendor', it.vendor)}</div>
+          <div class="f-err" id="es-err"></div>`,
+        footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="_openPartReqDetail('${esc(reqId)}')">Back</button>
+          <button class="fbtn fbtn-save" onclick="_prSetPriceGo('${esc(reqId)}','${esc(itemId)}',${n})">Add to estimate</button>`
+      });
+    };
+    window._prSetPriceGo = async function (reqId, itemId, n) {
+      const err = document.getElementById('es-err');
+      const pn = (document.getElementById('es-pn')?.value || '').trim(), vendor = _vendorFieldValue('es-vendor');
+      if (!pn) { if (err) err.textContent = 'Enter the part number.'; return; }
+      if (!vendor) { if (err) err.textContent = 'Choose or type the vendor.'; return; }
+      const r = D.parts_requests.find(x => x.id === reqId); if (!r) return;
+      r.items = _prRequestItems(r);
+      const it = r.items.find(x => x.id === itemId); if (!it) return;
+      it.part_no = pn; it.vendor = vendor;
+      const tmp = document.createElement('input'); tmp.id = 'pr-est-' + itemId; tmp.value = String(n); tmp.style.display = 'none'; document.body.appendChild(tmp);
+      try { await _core(reqId, itemId); } finally { tmp.remove(); }
+    };
+  }
+
+  // ── After "Mark inspected" the worker raises the parts request for that car ──
+  const _mj = window.markJobStatus;
+  if (typeof _mj === 'function') window.markJobStatus = async function (jobId, status) {
+    const before = (jobOf(jobId) || {}).status;
+    const r = await _mj.apply(this, arguments);
+    try {
+      const j = jobOf(jobId);
+      if (status === 'Inspected' && j && j.status === 'Inspected' && before !== 'Inspected') {
+        setTimeout(() => { showToast('Inspection done — list the parts this car needs', 'good'); openPartRequestForm({ job_id: jobId }); }, 500);
+      }
+    } catch (e) { console.warn('[inspected→parts]', e); }
+    return r;
+  };
+
+  // ── Workers get a VIEW-ONLY job card; the only thing they write is what they did ──
+  const fmt = t => esc(String(t || '').slice(0, 16));
+  function viewHtml(j) {
+    const b = (D.bookings || []).find(x => x.id === j.booking_id) || {};
+    const veh = [b.veh_make, b.veh_model, b.veh_year].filter(Boolean).join(' ') || b.vehicle || '';
+    const mechs = ((j.mechanics && j.mechanics.length) ? j.mechanics : (j.mechanic ? [j.mechanic] : [])).join(', ') || '—';
+    const comp = (Array.isArray(b.complaints) && b.complaints.length ? b.complaints : (Array.isArray(j.complaints) ? j.complaints : [])).map(c => String((c && c.text) || c || '').trim()).filter(Boolean);
+    const req = (D.parts_requests || []).filter(r => r.job_id === j.id).flatMap(r => _prRequestItems(r).map(it => ({ it })));
+    const row = (k, v) => `<div style="min-width:0"><div style="font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em">${k}</div><div style="font-weight:600;margin-top:2px">${v || '—'}</div></div>`;
+    const log = (j.work_log || []).slice().sort((a, c) => String(c.at).localeCompare(String(a.at)));
+    const used = (j.parts || []).map(p => `${esc(p.name)} × ${esc(p.qty || 1)}`);
+    return `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin-bottom:16px">
+        ${row('Plate', `<span class="plate">${esc(j.plate || '—')}</span>`)}${row('Vehicle', esc(veh))}${row('Customer', esc(j.cust_name))}
+        ${row('Service', esc(j.type))}${row('Status', statusPill(j.status || 'Awaiting Assignment'))}${row('Mechanic(s)', esc(mechs))}
+        ${row('Floor manager', esc(j.floor_manager))}${row('Bay', esc(b.bay_name))}
+      </div>
+      ${comp.length ? `<div style="padding:12px 14px;background:var(--bg2);border:1px solid var(--brd);border-radius:10px;margin-bottom:14px"><div style="font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Customer concerns</div><ul style="margin:0;padding-left:18px;line-height:1.6;font-size:13.5px">${comp.map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>` : ''}
+      ${req.length ? `<div style="margin-bottom:14px"><div style="font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Parts requested for this car</div>${req.map(({ it }) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 12px;border:1px solid var(--brd);border-radius:8px;margin-bottom:6px;font-size:13px"><span><b>${esc(it.name)}</b> × ${esc(it.qty || 1)}${it.part_no ? ` <span style="color:var(--faint)">· ${esc(it.part_no)}</span>` : ''}</span><span style="color:var(--faint)">${esc(it.status || 'Pending')}</span></div>`).join('')}</div>` : ''}
+      ${used.length ? `<div style="margin-bottom:14px;font-size:13px"><span style="font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em">Parts fitted</span><div style="margin-top:4px">${used.join(' · ')}</div></div>` : ''}
+      ${j.intake ? `<details style="margin-bottom:14px"><summary style="cursor:pointer;font-weight:700;font-size:13px">Vehicle intake &amp; damage report</summary><div style="margin-top:10px">${_intakeSummaryHTML(j.intake, j.id).replace(/<button[^>]*>Record intake<\/button>/, '')}</div></details>` : ''}
+      <div style="border-top:1px solid var(--brd);padding-top:14px">
+        <div style="font-family:var(--fd);font-weight:700;font-size:14px;margin-bottom:8px">Work done</div>
+        <div style="display:flex;gap:8px;align-items:flex-start">
+          <textarea id="gp9-note" rows="3" placeholder="Write what you have done on this car…" style="flex:1;padding:11px 13px;border-radius:9px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-family:var(--fb);font-size:14px;resize:vertical"></textarea>
+          <button type="button" class="fbtn fbtn-save" onclick="gpAddWorkNote('${esc(j.id)}')" style="align-self:stretch">Add note</button>
+        </div>
+        <div style="margin-top:12px">${log.length ? log.map(n => `<div style="padding:10px 12px;border:1px solid var(--brd);border-radius:9px;margin-bottom:6px"><div style="font-size:11.5px;color:var(--faint)">${fmt(n.at)} · ${esc(n.by || '')}</div><div style="margin-top:3px;font-size:13.5px;white-space:pre-wrap">${esc(n.text)}</div></div>`).join('') : '<div style="font-size:12.5px;color:var(--faint)">Nothing written yet.</div>'}</div>
+      </div>`;
+  }
+  window.gpViewJob = function (jobId) {
+    const j = jobOf(jobId); if (!j) return showToast('Job not found', 'bad');
+    _openSubModal({ title: `Job card · ${j.plate || j.id}`, size: '860px', bodyHtml: viewHtml(j), footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Close</button>` });
+  };
+  window.gpAddWorkNote = async function (jobId) {
+    const j = jobOf(jobId); if (!j) return;
+    const t = (document.getElementById('gp9-note')?.value || '').trim();
+    if (!t) return showToast('Write what you did first', 'bad');
+    j.work_log = (j.work_log || []).concat([{ id: uid('wl'), at: nowStr(), by: (currentWorker && currentWorker.name) || '', text: t.slice(0, 1500) }]);
+    j.updated_at = nowStr();
+    try { await wsSave('jobs', D.jobs); } catch (e) { return showToast('Could not save: ' + (e.message || e), 'bad'); }
+    try { audit('work-note', `${j.plate}: ${t.slice(0, 80)}`, { job_id: jobId }); } catch (_) {}
+    showToast('Note added', 'good'); gpViewJob(jobId);
+  };
+  const _oj = window.openJobForm;
+  if (typeof _oj === 'function') window.openJobForm = function (id) {
+    if (isWorker() && id && jobOf(id)) return window.gpViewJob(id);
+    const r = _oj.apply(this, arguments);
+    // direct "Parts" button in the job card's header strip
+    Promise.resolve(r).then(() => setTimeout(() => {
+      try {
+        const j = id && jobOf(id); const strip = document.querySelector('#gpModalBody .gp-sticky-in-body > div'); if (!j || !strip || document.getElementById('gp9-parts-btn')) return;
+        if (['Delivered', 'Cancelled'].includes(j.status)) return;
+        const b = document.createElement('button'); b.type = 'button'; b.id = 'gp9-parts-btn'; b.className = 'mini-btn'; b.style.marginLeft = 'auto';
+        b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" width="12" height="12"><path d="M12 5v14M5 12h14"/></svg>Parts';
+        b.onclick = () => window.gpJobParts(id); strip.appendChild(b);
+      } catch (_) {}
+    }, 0));
+    return r;
+  };
+})();
+</script>
+<script>
+// Invoices: capitalised line items, a number that changes whenever the invoice changes, and "Estimate" until it is really invoiced.
+function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id === jobId); return !!(i && !i.is_estimate && i.status !== 'Cancelled'); }
+(function () {
+  const cap = t => { t = String(t == null ? '' : t); const m = t.match(/^(\s*)(\S)/); return m ? t.slice(0, m[1].length) + m[2].toUpperCase() + t.slice(m[1].length + 1) : t; };
+  const capInv = inv => { if (!inv) return inv; (inv.lines || []).forEach(l => { l.name = cap(l.name); }); (inv.charges || []).forEach(c => { c.name = cap(c.name); }); return inv; };
+  const sig = inv => JSON.stringify([(inv.lines || []).map(l => [cap(l.name), +l.qty, +l.unit_price, +l.disc_pct || 0, l.taxable !== false]), (inv.charges || []).map(c => [cap(c.name), +c.amount, c.taxable !== false]), +inv.tax_pct || 0]);
+  const baseNo = n => String(n || '').replace(/-R\d+$/, '');
+  function bump(inv, j, b) {
+    inv.rev = (inv.rev || 0) + 1;
+    const old = inv.number; inv.number = baseNo(old) + '-R' + inv.rev;
+    if (j && j.invoice_no === old) j.invoice_no = inv.number;
+    if (b && b.invoice_no === old) b.invoice_no = inv.number;
+    inv.previous_numbers = (inv.previous_numbers || []).concat([old]);
+    return inv.number;
+  }
+
+  // Render: capitalise every line + say "Estimate" while it is only an estimate
+  const _render = window._invoiceHTMLFromRecord || (typeof _invoiceHTMLFromRecord === 'function' ? _invoiceHTMLFromRecord : null);
+  if (_render) window._invoiceHTMLFromRecord = _invoiceHTMLFromRecord = function (inv, opts) {
+    const v = Object.assign({}, inv, { lines: (inv.lines || []).map(l => Object.assign({}, l, { name: cap(l.name) })), charges: (inv.charges || []).map(c => Object.assign({}, c, { name: cap(c.name) })) });
+    let html = _render.call(this, v, opts);
+    if (inv.is_estimate) html = html.replace(/(<div class="ti-title">)\s*(?:Tax Invoice|Sales Tax Invoice|Invoice)/, '$1Estimate').replace(/(<title>[^<]*?)(?:Tax Invoice|Sales Tax Invoice|Invoice)/, '$1Estimate');
+    return html;
+  };
+
+  // Issuing the proper invoice: new number whenever the content changed since the last one
+  const _gen = window.generateInvoice;
+  window.generateInvoice = async function (jobId) {
+    try {
+      const inv = (D.invoices || []).find(x => x.job_id === jobId), j = (D.jobs || []).find(x => x.id === jobId);
+      if (inv && !inv.is_estimate && j && isServiceAdvisorRole()) {
+        const clone = JSON.parse(JSON.stringify(inv)); _resyncInvoiceFromJob(clone, j);
+        if (sig(clone) !== sig(inv)) { bump(inv, j, (D.bookings || []).find(x => x.id === j.booking_id)); await wsSave('jobs', D.jobs); await wsSave('bookings', D.bookings); }
+      }
+    } catch (e) { console.warn('[inv rev]', e); }
+    return _gen.apply(this, arguments);
+  };
+
+  // Manual edit of an issued invoice → new number too (unless they typed their own)
+  const _save = window.saveInvoice;
+  if (typeof _save === 'function') window.saveInvoice = async function () {
+    try {
+      const e = typeof _editingInvoice !== 'undefined' ? _editingInvoice : null; capInv(e);
+      const old = e && (D.invoices || []).find(x => x.id === e.id), f = document.getElementById('if-num');
+      if (e && old && !old.is_estimate && f && f.value.trim() === old.number) {
+        const tax = Number(document.getElementById('if-tax')?.value) || 0;
+        if (sig(Object.assign({}, e, { tax_pct: tax })) !== sig(old)) { e.rev = old.rev || 0; e.previous_numbers = old.previous_numbers; f.value = bump(e, null, null); }
+      }
+    } catch (x) { console.warn('[inv rev save]', x); }
+    return _save.apply(this, arguments);
+  };
+
+  // Estimate print (not a final invoice)
+  window.gpGenerateEstimate = async function (jobId) {
+    const j = (D.jobs || []).find(x => x.id === jobId); if (!j) return showToast('Job not found', 'bad');
+    let inv = (D.invoices || []).find(x => x.job_id === jobId); const isNew = !inv;
+    if (isNew) { inv = _seedInvoiceFromJob(jobId); inv.is_estimate = true; inv.status = 'Draft'; inv.created_at = nowStr(); inv.updated_by = currentWorker?.name || ''; D.invoices.push(inv); }
+    else _resyncInvoiceFromJob(inv, j);
+    if (inv.status === 'Cancelled') inv.status = 'Draft';
+    inv.updated_at = nowStr();
+    const w = window.open('', '_blank');
+    const photos = await loadJobPhotos(jobId); await window._gpSigLoad?.(inv);
+    const writes = [wsSave('invoices', D.invoices)]; if (isNew) writes.push(wsSave('settings', [D.settings]));
+    if (!w) { await Promise.all(writes); return customAlert('Browser blocked the new tab. Allow pop-ups for this site to print.', { title: 'Pop-up blocked' }); }
+    _openDocInWindow(w, _invoiceHTMLFromRecord(inv, { photos, banner: true }));
+    audit('estimate-print', `${inv.number} · ${j.plate || '—'}`, { invoice_id: inv.id, job_id: j.id });
+    await Promise.all(writes);
+  };
+  // The button: final invoice exists → just open it; otherwise ask which one
+  window.gpInvoiceBtn = function (jobId) {
+    if (_invIsFinal(jobId)) return generateInvoice(jobId);
+    const j = (D.jobs || []).find(x => x.id === jobId); if (!j) return;
+    const card = (t, sub, fn) => `<button type="button" onclick="closeSubModal();${fn}" style="display:block;width:100%;text-align:left;padding:16px 18px;margin-bottom:10px;border-radius:12px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);cursor:pointer;font-family:var(--fb)"><div style="font-weight:700;font-size:14.5px">${t}</div><div style="font-size:12.5px;color:var(--faint);margin-top:4px;line-height:1.5">${sub}</div></button>`;
+    _openSubModal({ title: `Estimate or invoice · ${j.plate || ''}`, size: '520px',
+      bodyHtml: card('Estimate', 'A priced estimate for the customer. The document says “Estimate”, nothing is billed and the customer isn’t emailed.', `gpGenerateEstimate('${j.id}')`)
+        + card('Proper invoice', 'The real bill. Use it once the work is done and the car is checked out. The document says “Invoice” from here on.', `generateInvoice('${j.id}')`),
+      footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Cancel</button>` });
   };
 })();
 </script>
