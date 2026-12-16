@@ -27,11 +27,13 @@ header button{background:#151b26;color:var(--txt);border:1px solid #2b3648;borde
 .col h3{margin:0 0 .8vh;font-size:clamp(13px,1.3vw,24px);display:flex;gap:8px;align-items:baseline}.col h3 small{margin-left:auto;color:var(--faint);font-weight:400}
 .row{display:flex;gap:.8vw;border-top:1px solid #1d2636;padding:.7vh 0;align-items:baseline}.row b{font-size:clamp(14px,1.35vw,25px);white-space:nowrap}.row span{font-size:clamp(11px,1vw,18px);color:#c4d0e2;min-width:0}.row small{display:block;color:#7f90aa}
 .none{color:#5f6e86;font-size:clamp(12px,1.1vw,20px)}
+#pbar{display:none;position:fixed;left:0;bottom:0;height:3px;width:100%;background:#2f7bff;transform-origin:left;opacity:.7}#pbar.run{animation:pb 30s linear forwards}@keyframes pb{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 #stale{display:none;background:#4a3410;color:#ffd48a;padding:6px 12px;border-radius:8px;margin-bottom:1vh;font-size:clamp(12px,1.1vw,18px)}
 @media(max-width:900px){#board{overflow:auto}.body{flex:none}.cols{grid-template-columns:1fr}}
 </style></head><body>
 <div id="gate"><div class="box"><h1>Job board</h1><p>Enter the code from <b>Job board</b> in your Garage Pro app (Job board → Show on a TV).</p>
 <input id="code" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-2345" inputmode="text"><button id="go" type="button">Show the board</button><div id="err"></div></div></div>
+<div id="pbar"></div>
 <div id="board"><header><h1 id="shop"></h1><span class="cnt" id="cnt"></span><span class="clk" id="clk"></span><button type="button" id="fs">Full screen</button><button type="button" id="out">Change code</button></header><div id="stale"></div><div class="body" id="body"></div></div>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
@@ -65,16 +67,25 @@ const SC=s=>s==='In Progress'?'#2fd47a':/Parts/.test(s)?'#ffb84c':/Estimate/.tes
 const FLAG={approval:'<div class="bf" style="background:#3a2a5e;color:#d9c8ff">WAITING FOR APPROVAL</div>',parts:'<div class="bf" style="background:#4a3410;color:#ffd48a">WAITING FOR PARTS</div>'};
 function paint(){
   if(!feed)return;const f=feed;$('shop').textContent=f.shop||'Workshop';
-  const bays=(f.bays||[]).map(b=>`<div class="bay ${b.busy?'':'free'}"><div class="bh"><span>${esc(b.label)}</span>${b.status?`<span style="color:${SC(b.status)}">● ${esc(b.status)}</span>`:''}</div>${b.busy?`<div class="pl">${esc(b.plate)}</div><div class="car">${esc(b.car||'')}</div><div class="who">${b.who?'👤 '+esc(b.who):'<span style="color:#6c7b92">Not assigned</span>'}</div>${FLAG[b.flag]||''}`:'<div class="car" style="margin-top:1.2vh">Free</div>'}</div>`).join('');
+  const bayArr=(f.bays||[]).map(b=>`<div class="bay ${b.busy?'':'free'}"><div class="bh"><span>${esc(b.label)}</span>${b.status?`<span style="color:${SC(b.status)}">● ${esc(b.status)}</span>`:''}</div>${b.busy?`<div class="pl">${esc(b.plate)}</div><div class="car">${esc(b.car||'')}</div><div class="who">${b.who?'👤 '+esc(b.who):'<span style="color:#6c7b92">Not assigned</span>'}</div>${FLAG[b.flag]||''}`:'<div class="car" style="margin-top:1.2vh">Free</div>'}</div>`);
   const col=(t,c,l)=>{l=l||[];const per=Math.max(3,Math.floor(innerHeight*.34/62)),pages=Math.max(1,Math.ceil(l.length/per)),pg=page%pages;
     return `<div class="col"><h3 style="color:${c}">${t} <b>${l.length}</b>${pages>1?`<small>${pg+1}/${pages}</small>`:''}</h3>${l.slice(pg*per,pg*per+per).map(r=>`<div class="row"><b>${esc(r.p||'—')}</b><span>${esc(r.a||'')}${r.b?`<small>${esc(r.b)}</small>`:''}</span></div>`).join('')||'<div class="none">None</div>'}</div>`};
-  $('body').innerHTML=`<div class="bays">${bays||'<div class="none">No bays set up yet.</div>'}</div><div class="cols">${col('Waiting for approval','#c3a6ff',f.approval)}${col('Waiting for parts','#ffb84c',f.parts)}${col('Washing / ready','#3fd0ff',f.ready)}${col('In the queue','#9fb0c6',f.queue)}</div>`;
-  $('cnt').textContent=`${f.busy||0}/${f.total||0} bays busy · ${f.jobs||0} open job${f.jobs===1?'':'s'}`;
+  $('body').innerHTML=`<div class="bays" id="bays">${bayArr.join('')||'<div class="none">No bays set up yet.</div>'}</div><div class="cols">${col('Waiting for approval','#c3a6ff',f.approval)}${col('Waiting for parts','#ffb84c',f.parts)}${col('Washing / ready','#3fd0ff',f.ready)}${col('In the queue','#9fb0c6',f.queue)}</div>`;
+  // Too many bays for one screen? Show as many as fit and rotate through the rest.
+  let bayNote='';const bx=$('bays');
+  if(bayArr.length>1){const lim=bx.getBoundingClientRect().bottom;let fit=[...bx.children].filter(k=>k.getBoundingClientRect().bottom<=lim+1).length;fit=Math.max(1,fit);
+    if(fit<bayArr.length){const pages=Math.ceil(bayArr.length/fit),pg=page%pages;bx.innerHTML=bayArr.slice(pg*fit,pg*fit+fit).join('');bayNote=` · Bays ${pg+1}/${pages}`}}
+  const multi=bayNote||/class="col"><h3[^>]*>[^<]*<b>\d+<\/b><small>/.test($('body').innerHTML);
+  $('pbar').style.display=multi?'block':'none';
+  $('cnt').textContent=`${f.busy||0}/${f.total||0} bays busy · ${f.jobs||0} open job${f.jobs===1?'':'s'}`+bayNote;
   $('clk').textContent=new Date().toLocaleString([],{weekday:'short',hour:'2-digit',minute:'2-digit'});
   const age=Date.now()-Date.parse(f.at||0),st=$('stale');
   if(age>10*60000||navigator.onLine===false){st.style.display='block';st.textContent=navigator.onLine===false?'No internet — this may be out of date.':'Last update from the workshop app '+Math.round(age/60000)+' minutes ago. Keep Garage Pro open on one computer in the workshop to keep this live.'}else st.style.display='none';
 }
-setInterval(()=>{if(feed){if(++tick%2===0)page++;paint()}},5000);
+const PAGE_MS=30000;
+setInterval(()=>{if(feed)paint()},5000);
+setInterval(()=>{if(!feed)return;page++;const b=$('pbar');b.classList.remove('run');void b.offsetWidth;b.classList.add('run');paint()},PAGE_MS);
+{const b=$('pbar');b.classList.add('run')}
 let lock=null;async function wake(){try{if(navigator.wakeLock&&feed&&!document.hidden)lock=await navigator.wakeLock.request('screen')}catch(_){}}
 document.addEventListener('visibilitychange',wake);
 let saved='';try{saved=location.hash.slice(1)||localStorage.getItem('gp_board_code')||''}catch(_){}
