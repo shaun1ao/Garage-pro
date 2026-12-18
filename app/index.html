@@ -14758,6 +14758,7 @@ window.setPartStatus = async function(reqId, status, itemId, extra) {
       if (extra.price != null)      it.price      = extra.price;
       if (extra.vendor)             it.vendor     = extra.vendor;
       if (extra.part_no)            it.part_no    = extra.part_no;
+      if (!it.ordered_at)           it.ordered_at = nowStr();
       // Now that this part has a price, auto-populate it into the linked
       // job's Estimate section — no manual "From priced request" pull needed.
       if (_prAutoAddToJobEstimate(r, it)) jobsTouched = true;
@@ -15079,7 +15080,8 @@ function _prRequestItems(r) {
       // Which customer concern on the job card this part is for. This was being dropped on every normalise pass
       // (setPartStatus re-runs it on each status change), so the link vanished as soon as a part was ordered.
       concern_id: it.concern_id || '', concern_title: it.concern_title || '',
-      vendor: it.vendor || '', from_stock: !!it.from_stock
+      vendor: it.vendor || '', from_stock: !!it.from_stock,
+      part_no: it.part_no || '', ordered_at: it.ordered_at || ''
     }));
   }
   if (r.part_name) {
@@ -18803,6 +18805,7 @@ window._billReturnedJob = function(jobId) {
     onSave: async () => {
       const mode = document.querySelector('input[name="brj-mode"]:checked')?.value || 'labour';
       if (mode === 'none') {
+        if (window.gpHandoverGate && !(await gpHandoverGate(jobId))) return false;
         j.billing_outcome = 'no_invoice';
         j.status = 'Ready for Pickup';
         j.updated_at = nowStr();
@@ -28943,10 +28946,294 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
 })();
 </script>
 <script>
+// Customer tags · cheapest-vendor hint · advance payments · hand-over photo checklist
+(function () {
+  const g = id => document.getElementById(id);
+  const esc = s => escapeHtml(String(s == null ? '' : s));
+  const S = () => (D.settings || (D.settings = {}));
+  const norm = s => String(s == null ? '' : s).trim().toLowerCase();
+  const SA = () => { try { return isServiceAdvisorRole() || isAdminRole(); } catch (_) { return false; } };
+  const money = n => (typeof _cur === 'function' ? _cur() : '₹') + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  const jobOf = id => (D.jobs || []).find(x => x.id === id);
+  const css = document.createElement('style');
+  css.textContent = `.gp12-chip{display:inline-block;font-size:10.5px;font-weight:700;line-height:1;padding:3px 8px;border-radius:999px;border:1px solid var(--c);color:var(--c);background:color-mix(in srgb,var(--c) 15%,transparent);margin:0 4px 3px 0;white-space:nowrap}
+    .gp12-pick{display:inline-flex;align-items:center;gap:6px;cursor:pointer;opacity:.45;border:1px dashed var(--c);background:transparent;font-family:inherit;font-size:12.5px;padding:5px 12px}
+    .gp12-pick.on{opacity:1;border-style:solid;background:color-mix(in srgb,var(--c) 18%,transparent)}
+    .gp12-vh{margin-top:10px;padding:10px 12px;background:var(--bg2);border:1px solid var(--brd);border-radius:10px;font-size:12.5px}
+    .gp12-vh .r{display:flex;justify-content:space-between;gap:10px;padding:6px 8px;border-radius:7px;cursor:pointer}
+    .gp12-vh .r:hover{background:var(--surf)} .gp12-vh .best{color:#34b27b;font-weight:700}`;
+  document.head.appendChild(css);
+
+  // ═════════ 1. CUSTOMER TAGS ═════════
+  const PAL = ['#f5a524', '#5b8def', '#34b27b', '#ef4444', '#a855f7', '#14b8a6', '#f97316', '#ec4899'];
+  const DEF_TAGS = ['VIP', 'Fleet', 'Insurance', 'Late payer'];
+  const tagDefs = () => { const t = S().customer_tags; const a = (Array.isArray(t) && t.length) ? t : DEF_TAGS; return a.map((x, i) => ({ n: String((x && x.n) || x), c: (x && x.c) || PAL[i % PAL.length] })); };
+  const defOf = n => tagDefs().find(d => norm(d.n) === norm(n));
+  const chip = n => { const d = defOf(n); return d ? `<span class="gp12-chip" style="--c:${d.c}">${esc(d.n)}</span>` : ''; };
+  const custOfJob = j => (D.customers || []).find(c => norm(c.name) === norm(j.cust_name));
+  const chipsOf = c => ((c && c.tags) || []).map(chip).join('');
+  const tagSelect = (id, fn) => `<select id="${id}" onchange="${fn}" style="max-width:150px"><option value="">All tags</option>${tagDefs().map(d => `<option value="${esc(d.n)}">${esc(d.n)}</option>`).join('')}</select>`;
+
+  // customer form: chips to switch tags on/off
+  const _ocf = window.openCustomerForm;
+  if (typeof _ocf === 'function') window.openCustomerForm = function (id) {
+    const r = _ocf.apply(this, arguments);
+    Promise.resolve(r).then(() => setTimeout(() => {
+      const notes = g('cf-notes'); if (!notes || g('gp12-cf-tags')) return;
+      const c = id && (D.customers || []).find(x => x.id === id), has = new Set(((c && c.tags) || []).map(norm));
+      const grp = notes.closest('.f-grp'); if (!grp) return;
+      grp.insertAdjacentHTML('beforebegin', `<div class="f-grp"><label>Tags <span style="color:var(--faint);font-weight:500">(shown beside the name on customers and job cards)</span></label><div id="gp12-cf-tags" style="display:flex;flex-wrap:wrap;gap:6px">${tagDefs().map(d => `<button type="button" class="gp12-chip gp12-pick ${has.has(norm(d.n)) ? 'on' : ''}" data-tag="${esc(d.n)}" style="--c:${d.c}" onclick="this.classList.toggle('on')">${esc(d.n)}</button>`).join('')}</div></div>`);
+    }, 80));
+    return r;
+  };
+  const _scf = window.saveCustomer;
+  if (typeof _scf === 'function') window.saveCustomer = async function (id) {
+    const box = g('gp12-cf-tags'), picked = box ? [...box.querySelectorAll('.on')].map(b => b.dataset.tag) : null, nm = norm((g('cf-name') || {}).value);
+    const r = await _scf.apply(this, arguments);
+    if (picked) {
+      const c = (D.customers || []).find(x => (id && x.id === id) || (!id && norm(x.name) === nm));
+      if (c) { c.tags = picked; try { await wsSave('customers', D.customers); } catch (e) { console.warn(e); } try { renderCustomers(); } catch (_) {} }
+    }
+    return r;
+  };
+  // customers list: chips + filter
+  window.gp12CuFilter = () => { try { renderCustomers(); } catch (_) {} };
+  function decorateCustomers() {
+    const wrap = g('cuTableWrap'), se = g('cuSearch'); if (!wrap || !se) return;
+    if (!g('gp12CuTag')) { se.insertAdjacentHTML('afterend', tagSelect('gp12CuTag', 'gp12CuFilter()')); }
+    const want = (g('gp12CuTag') || {}).value || '';
+    let shown = 0;
+    wrap.querySelectorAll('tbody tr').forEach(tr => {
+      const td = tr.querySelector('td.k'); if (!td) return;
+      const name = (td.firstChild && td.firstChild.textContent || '').trim(), c = (D.customers || []).find(x => norm(x.name) === norm(name));
+      if (!td.querySelector('.gp12-chip') && c && (c.tags || []).length) { const d = td.querySelector('div'); const html = `<div style="margin-top:5px">${chipsOf(c)}</div>`; d ? d.insertAdjacentHTML('afterend', html) : td.insertAdjacentHTML('beforeend', html); }
+      const ok = !want || ((c && c.tags) || []).some(t => norm(t) === norm(want));
+      tr.style.display = ok ? '' : 'none'; if (ok) shown++;
+    });
+    if (want && g('cuCount')) g('cuCount').textContent = shown;
+  }
+  const _rc = window.renderCustomers;
+  if (typeof _rc === 'function') window.renderCustomers = async function () { const r = await _rc.apply(this, arguments); try { decorateCustomers(); } catch (e) { console.warn('[tags]', e); } return r; };
+
+  // ═════════ 4. HAND-OVER PHOTO CHECKLIST ═════════
+  const HO = () => Object.assign({ enabled: false, items: ['Front', 'Rear', 'Left side', 'Right side', 'Odometer', 'Any damage'], block: true }, S().handover || {});
+  function syncLabels() { try { HO().items.forEach(i => { if (!PHOTO_LABELS.some(l => norm(l) === norm(i))) PHOTO_LABELS.push(i); }); } catch (_) {} }
+  async function haveLabels(jobId) { const ph = await loadJobPhotos(jobId); return new Set(ph.map(p => norm(p.label))); }
+  let gate = null;
+  window.gpHandoverGate = function (jobId, auto) {
+    const cfg = HO(); if (!cfg.enabled || !cfg.items.length) return Promise.resolve(true);
+    return new Promise(async resolve => {
+      const have = await haveLabels(jobId); if (cfg.items.every(i => have.has(norm(i)))) return resolve(true);
+      if (auto) { showToast('Hand-over photos are needed before this car can be marked ready', 'bad'); return resolve(false); }
+      gate = { jobId, resolve }; drawGate();
+    });
+  };
+  async function drawGate() {
+    if (!gate) return; const j = jobOf(gate.jobId), cfg = HO(), have = await haveLabels(gate.jobId), left = cfg.items.filter(i => !have.has(norm(i)));
+    const row = i => { const ok = have.has(norm(i)); return `<div style="display:flex;align-items:center;gap:12px;padding:11px 14px;border:1px solid ${ok ? 'rgba(52,178,123,.6)' : 'var(--brd)'};background:${ok ? 'rgba(52,178,123,.13)' : 'var(--bg2)'};border-radius:10px;margin-bottom:8px"><span style="font-size:18px">${ok ? '✓' : '○'}</span><b style="flex:1">${esc(i)}</b>${ok ? '<span style="color:#34b27b;font-size:12.5px;font-weight:700">Photo taken</span>' : `<label class="mini-btn good" style="cursor:pointer">📷 Take / add photo<input type="file" accept="image/*" capture="environment" style="display:none" onchange="gp12Shot('${esc(i)}',this)"></label>`}</div>`; };
+    _openSubModal({ title: `Hand-over photos · ${j ? j.plate : ''}`, size: '560px',
+      bodyHtml: `<div style="font-size:13px;color:var(--dim);margin-bottom:12px;line-height:1.5">Take these photos before the car is marked ready, so there is a record of its condition when it leaves.${left.length ? ` <b style="color:var(--txt)">${left.length} still needed.</b>` : ''}</div>${cfg.items.map(row).join('')}<div class="f-err" id="gp12-gerr"></div>`,
+      footHtml: `<button class="fbtn fbtn-cancel" onclick="gp12GateEnd(false)">Cancel</button><div style="flex:1"></div>${left.length && (isAdminRole() || !cfg.block) ? `<button class="fbtn fbtn-cancel" onclick="gp12GateSkip()">${isAdminRole() ? 'Skip (owner)' : 'Continue anyway'}</button>` : ''}<button class="fbtn fbtn-save" ${left.length ? 'disabled style="opacity:.45;cursor:not-allowed"' : ''} onclick="gp12GateEnd(true)">Mark ready</button>` });
+  }
+  window.gp12Shot = async function (label, input) {
+    const f = input.files && input.files[0]; if (!f || !gate) return; const jobId = gate.jobId, e = g('gp12-gerr');
+    if (e) e.textContent = 'Uploading…';
+    try { const meta = await uploadJobPhoto(jobId, f, label), j = jobOf(jobId); if (j) { j.photos = (j.photos || []).concat([{ id: meta.id, label: meta.label, uploaded_at: meta.uploaded_at, uploaded_by: meta.uploaded_by }]); await wsSave('jobs', D.jobs); } }
+    catch (x) { if (e) e.textContent = 'Could not upload: ' + (x.message || x); return; }
+    drawGate();
+  };
+  window.gp12GateEnd = function (ok) { const gt = gate; gate = null; try { closeSubModal(); } catch (_) {} if (gt) gt.resolve(!!ok); };
+  window.gp12GateSkip = function () { const j = gate && jobOf(gate.jobId); try { audit('handover-photos-skipped', `${j ? j.plate : ''} — marked ready without all hand-over photos`, { job_id: gate && gate.jobId }); } catch (_) {} gp12GateEnd(true); };
+  const _mwr = window.markWashReady;
+  if (typeof _mwr === 'function') window.markWashReady = async function (jobId, auto) {
+    if (!auto && currentRole() !== 'floor_manager' && !isServiceAdvisorRole()) return _mwr.apply(this, arguments);   // let the original explain who may do this
+    if (!(await gpHandoverGate(jobId, auto))) return;
+    return _mwr.apply(this, arguments);
+  };
+
+  // ═════════ 3. ADVANCE PAYMENTS ═════════
+  const adv = j => (j && j.advances) || [];
+  const held = j => adv(j).filter(a => !a.refunded_at).reduce((t, a) => t + Number(a.amount || 0), 0);
+  const METHODS = ['Cash', 'UPI', 'Card', 'Bank transfer', 'Cheque'];
+  function creditInPlace(inv, net) {
+    const prev = Number(inv.advance_credit || 0), total = _invoiceTotals(inv).roundOff;
+    const paidNow = inv.payment_status === 'Paid' ? total : inv.payment_status === 'Partial' ? Number(inv.amount_paid || 0) : 0;
+    const newPaid = Math.max(0, paidNow - prev + net);
+    const ps = total > 0 && newPaid >= total - 0.005 ? 'Paid' : newPaid > 0 ? 'Partial' : 'Outstanding';
+    _normaliseInvoicePayment(inv, { payment_status: ps, amount_paid: newPaid });
+    inv.advance_credit = net; if (net && !inv.payment_method) inv.payment_method = 'Advance';
+  }
+  async function applyAdvance(jobId, force) {
+    const j = jobOf(jobId), inv = (D.invoices || []).find(x => x.job_id === jobId); if (!j || !inv || inv.is_estimate || inv.status === 'Cancelled') return;
+    const net = held(j); if (net === Number(inv.advance_credit || 0) && !force) return;
+    creditInPlace(inv, net); inv.updated_at = nowStr(); try { await wsSave('invoices', D.invoices); } catch (e) { console.warn('[advance]', e); }
+  }
+  window.gpAdvance = function (jobId) {
+    const j = jobOf(jobId); if (!j) return;
+    if (!SA()) return showToast('Only the Service Advisor or Owner can take advance payments', 'bad');
+    const list = adv(j).slice().reverse();
+    _openSubModal({ title: `Advance payment · ${j.plate || ''}`, size: '560px',
+      bodyHtml: `<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;background:var(--bg2);border:1px solid var(--brd);border-radius:10px;margin-bottom:14px"><span style="color:var(--dim)">Held for this job</span><b style="font-size:20px;color:${held(j) ? '#34b27b' : 'var(--txt)'}">${money(held(j))}</b></div>
+        ${list.length ? `<div style="margin-bottom:14px">${list.map(a => `<div style="display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--brd);border-radius:9px;margin-bottom:6px;${a.refunded_at ? 'opacity:.6' : ''}"><div style="flex:1"><b>${money(a.amount)}</b> <span style="color:var(--faint);font-size:12px">· ${esc(a.method)} · ${esc(String(a.at || '').slice(0, 10))}${a.by ? ' · ' + esc(a.by) : ''}${a.note ? ' · ' + esc(a.note) : ''}</span>${a.refunded_at ? `<div style="font-size:11.5px;color:#ef4444">Refunded ${esc(String(a.refunded_at).slice(0, 10))}</div>` : ''}</div>${a.refunded_at ? '' : `<button class="mini-btn danger" onclick="gp12Refund('${esc(jobId)}','${esc(a.id)}')">Refund</button>`}</div>`).join('')}</div>` : ''}
+        <div style="font-weight:700;margin-bottom:8px">Take an advance</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="f-grp"><label>Amount</label><input id="gp12-aamt" type="number" min="1" step="1" placeholder="e.g. 2000"></div><div class="f-grp"><label>Paid by</label><select id="gp12-ameth">${METHODS.map(m => `<option>${m}</option>`).join('')}</select></div></div>
+        <div class="f-grp"><label>Note <span style="color:var(--faint);font-weight:500">(optional)</span></label><input id="gp12-anote" type="text" placeholder="e.g. toward brake parts"></div>
+        <div class="f-err" id="gp12-aerr"></div>
+        <div style="font-size:12px;color:var(--faint);line-height:1.5">The advance is credited on the final invoice automatically. If the job is cancelled you will be asked to mark it refunded.</div>`,
+      footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Close</button><button class="fbtn fbtn-save" onclick="gp12AdvAdd('${esc(jobId)}')">Record advance</button>` });
+  };
+  window.gp12AdvAdd = async function (jobId) {
+    const j = jobOf(jobId), e = g('gp12-aerr'), amt = Math.round(Number((g('gp12-aamt') || {}).value) * 100) / 100;
+    if (!j) return; if (!(amt > 0)) { if (e) e.textContent = 'Enter the amount received.'; return; }
+    j.advances = adv(j).concat([{ id: uid('adv'), amount: amt, method: (g('gp12-ameth') || {}).value || 'Cash', note: ((g('gp12-anote') || {}).value || '').trim().slice(0, 120), at: nowStr(), by: (currentWorker && currentWorker.name) || '' }]);
+    j.updated_at = nowStr();
+    try { await wsSave('jobs', D.jobs); await applyAdvance(jobId); } catch (x) { if (e) e.textContent = 'Could not save: ' + (x.message || x); return; }
+    try { audit('advance-taken', `${j.plate}: ${money(amt)}`, { job_id: jobId }); } catch (_) {}
+    showToast(`Advance of ${money(amt)} recorded`, 'good'); gpAdvance(jobId); try { renderJobs(); } catch (_) {}
+  };
+  window.gp12Refund = async function (jobId, advId) {
+    const j = jobOf(jobId), a = adv(j).find(x => x.id === advId); if (!a) return;
+    if (!(await customConfirm(`Mark ${money(a.amount)} as refunded to the customer? Hand the money back yourself, this only records it.`, { title: 'Refund advance', okLabel: 'Mark refunded' }))) return;
+    a.refunded_at = nowStr(); a.refunded_by = (currentWorker && currentWorker.name) || ''; j.updated_at = nowStr();
+    try { await wsSave('jobs', D.jobs); await applyAdvance(jobId); audit('advance-refunded', `${j.plate}: ${money(a.amount)}`, { job_id: jobId }); } catch (x) { return showToast('Could not save: ' + (x.message || x), 'bad'); }
+    showToast('Marked as refunded', 'good'); gpAdvance(jobId); try { renderJobs(); } catch (_) {}
+  };
+  // invoice: credit shown + applied even on the very first print
+  const _rh = window._invoiceHTMLFromRecord;
+  if (typeof _rh === 'function') window._invoiceHTMLFromRecord = _invoiceHTMLFromRecord = function (inv, opts) {
+    try { const j = inv && inv.job_id && jobOf(inv.job_id); if (j && !inv.is_estimate && held(j) !== Number(inv.advance_credit || 0)) creditInPlace(inv, held(j)); } catch (e) { console.warn('[advance render]', e); }
+    let html = _rh.call(this, inv, opts);
+    if (inv && inv.advance_credit > 0) html = html.replace('<span>Amount Paid</span>', `<span>Amount Paid (incl. advance ${money(inv.advance_credit)})</span>`);
+    return html;
+  };
+  const _gi = window.generateInvoice;
+  if (typeof _gi === 'function') window.generateInvoice = async function (jobId) { const r = await _gi.apply(this, arguments); try { await applyAdvance(jobId, true); } catch (_) {} return r; };
+  const _sip = window._syncInvoicePaymentFromBooking;
+  if (typeof _sip === 'function') window._syncInvoicePaymentFromBooking = _syncInvoicePaymentFromBooking = function (b) {
+    const inv = _sip.apply(this, arguments);
+    try { const j = b && (D.jobs || []).find(x => x.booking_id === b.id), i2 = j && (D.invoices || []).find(x => x.job_id === j.id); if (i2 && held(j)) { i2.advance_credit = 0; creditInPlace(i2, held(j)); } } catch (_) {}
+    return inv;
+  };
+  // cancelled with money held → offer the refund; estimate approved → offer to take one
+  async function afterStatus(jobId, status) {
+    const j = jobOf(jobId); if (!j) return;
+    if (j.status === 'Cancelled' && held(j) > 0 && !j.advance_refund_asked && SA()) {
+      j.advance_refund_asked = true; try { await wsSave('jobs', D.jobs); } catch (_) {}
+      if (await customConfirm(`${j.plate} is cancelled and ${money(held(j))} advance is still held. Mark it as refunded to the customer?`, { title: 'Refund the advance?', okLabel: 'Mark refunded' })) {
+        adv(j).filter(a => !a.refunded_at).forEach(a => { a.refunded_at = nowStr(); a.refunded_by = (currentWorker && currentWorker.name) || ''; });
+        try { await wsSave('jobs', D.jobs); await applyAdvance(jobId); audit('advance-refunded', `${j.plate}: cancelled job`, { job_id: jobId }); showToast('Advance marked as refunded', 'good'); } catch (_) {}
+      } else showToast('The advance is still held — refund it from the job’s Advance button', 'bad');
+    }
+  }
+  const _mj2 = window.markJobStatus;
+  if (typeof _mj2 === 'function') window.markJobStatus = async function (jobId, status) {
+    const r = await _mj2.apply(this, arguments);
+    try { await afterStatus(jobId, status); const j = jobOf(jobId); if (status === 'Estimate Approved' && j && SA() && !adv(j).length && await customConfirm('The estimate is approved. Take an advance payment from the customer for this job?', { title: 'Advance payment', okLabel: 'Take advance' })) gpAdvance(jobId); } catch (e) { console.warn(e); }
+    return r;
+  };
+  const _sj3 = window.saveJob;
+  if (typeof _sj3 === 'function') window.saveJob = async function (id) { const st = g('jf-status'), was = jobOf(id); if (st && st.value === 'Ready for Pickup' && was && was.status !== 'Ready for Pickup' && !(await gpHandoverGate(id))) throw new Error('Hand-over photos are needed before this car can be marked ready'); const r = await _sj3.apply(this, arguments); try { await afterStatus(id); } catch (_) {} return r; };
+
+  // job cards list: tag chips, "Advance" button + chip, tag filter
+  window.gp12JbFilter = () => { try { renderJobs(); } catch (_) {} };
+  function decorateJobs() {
+    const wrap = g('jbTableWrap'), mech = g('jbMech'); if (!wrap) return;
+    if (mech && !g('gp12JbTag')) mech.insertAdjacentHTML('afterend', tagSelect('gp12JbTag', 'gp12JbFilter()'));
+    const want = (g('gp12JbTag') || {}).value || ''; let shown = 0;
+    wrap.querySelectorAll('tbody tr').forEach(tr => {
+      const cb = tr.querySelector('input[data-jb-sel]'); if (!cb) return;
+      const j = jobOf(cb.getAttribute('data-jb-sel')); if (!j) return; const c = custOfJob(j), tds = tr.children;
+      if (!tr.dataset.gp12) {
+        tr.dataset.gp12 = '1';
+        if (c && (c.tags || []).length && tds[3]) tds[3].insertAdjacentHTML('beforeend', `<div style="margin-top:5px">${chipsOf(c)}</div>`);
+        if (held(j) > 0 && tds[7]) tds[7].insertAdjacentHTML('beforeend', `<div style="margin-top:5px"><span class="gp12-chip" style="--c:#34b27b" title="Advance held">Advance ${money(held(j))}</span></div>`);
+        const act = tr.querySelector('.row-act');
+        if (act && SA() && !['Delivered', 'Cancelled'].includes(j.status)) act.insertAdjacentHTML('afterbegin', `<button class="mini-btn" onclick="gpAdvance('${esc(j.id)}')" title="Take or refund an advance payment">Advance</button>`);
+      }
+      const ok = !want || ((c && c.tags) || []).some(t => norm(t) === norm(want));
+      tr.style.display = ok ? '' : 'none'; if (ok) shown++;
+    });
+    if (want && g('jbCount')) g('jbCount').textContent = shown;
+  }
+  const _rj = window.renderJobs;
+  if (typeof _rj === 'function') window.renderJobs = function () { const r = _rj.apply(this, arguments); const run = () => { try { decorateJobs(); } catch (e) { console.warn('[gp12 jobs]', e); } }; Promise.resolve(r).then(run, run); run(); return r; };
+  // job card header: Advance button
+  const _oj2 = window.openJobForm;
+  if (typeof _oj2 === 'function') window.openJobForm = function (id) {
+    const r = _oj2.apply(this, arguments);
+    Promise.resolve(r).then(() => setTimeout(() => { try {
+      const j = id && jobOf(id), strip = document.querySelector('#gpModalBody .gp-sticky-in-body > div'); if (!j || !strip || g('gp12-adv-btn') || !SA() || ['Delivered', 'Cancelled'].includes(j.status)) return;
+      const b = document.createElement('button'); b.type = 'button'; b.id = 'gp12-adv-btn'; b.className = 'mini-btn'; b.textContent = held(j) > 0 ? `Advance ${money(held(j))}` : 'Advance'; b.onclick = () => gpAdvance(id); strip.appendChild(b);
+    } catch (_) {} }, 120));
+    return r;
+  };
+
+  // ═════════ 2. CHEAPEST-VENDOR HINT ═════════
+  function vendorHistory(partNo, name) {
+    const pn = norm(partNo), nm = norm(name), byPn = [], byName = [];
+    (D.parts_requests || []).forEach(r => (typeof _prRequestItems === 'function' ? _prRequestItems(r) : (r.items || [])).forEach(it => {
+      const cost = Number(it.cost_price); if (!(cost > 0) || !it.vendor || !['Ordered', 'Received'].includes(it.status)) return;
+      const row = { vendor: it.vendor, cost, at: it.ordered_at || r.updated_at || r.created_at || '' };
+      if (pn && norm(it.part_no) === pn) byPn.push(row); if (norm(it.name) === nm) byName.push(row);
+    }));
+    const rows = byPn.length ? byPn : byName, how = byPn.length ? 'part number' : 'name';
+    const latest = {}; rows.forEach(r => { const k = norm(r.vendor); if (!latest[k] || String(r.at) > String(latest[k].at)) latest[k] = r; });
+    return { rows: Object.values(latest).sort((a, b) => a.cost - b.cost), how };
+  }
+  function pickVendor(selId, v) {
+    const sel = g(selId); if (!sel) return; const o = [...sel.options].find(x => norm(x.value) === norm(v));
+    if (o) sel.value = o.value; else { sel.value = '__other__'; const t = g(selId + '-other'); if (t) { t.style.display = ''; t.value = v; } }
+  }
+  window.gp12PickVendor = (selId, v) => pickVendor(selId, v);
+  function attachHint(pnId, vendId, name) {
+    const pn = g(pnId), vend = g(vendId); if (!pn || !vend || g('gp12-vh-' + vendId)) return;
+    const grp = vend.closest('.f-row') || vend.closest('.f-grp') || vend.parentElement; grp.insertAdjacentHTML('afterend', `<div class="gp12-vh" id="gp12-vh-${vendId}"></div>`);
+    const box = g('gp12-vh-' + vendId);
+    const draw = () => {
+      const h = vendorHistory(pn.value, name);
+      box.style.display = h.rows.length ? '' : 'none';
+      box.innerHTML = h.rows.length ? `<div style="font-weight:700;margin-bottom:4px">Last paid for this part <span style="color:var(--faint);font-weight:500">(matched by ${h.how})</span></div>${h.rows.map((r, i) => `<div class="r" onclick="gp12PickVendor('${vendId}','${esc(r.vendor).replace(/'/g, '&#39;')}')"><span>${esc(r.vendor)}${i === 0 && h.rows.length > 1 ? ' <span class="best">✓ cheapest</span>' : ''}</span><span><b>${money(r.cost)}</b> <span style="color:var(--faint)">${esc(String(r.at).slice(0, 10))}</span></span></div>`).join('')}<div style="color:var(--faint);font-size:11.5px;margin-top:4px">Tap a row to use that vendor.</div>` : '';
+    };
+    pn.addEventListener('input', draw); draw();
+  }
+  const itemOf = (reqId, itemId) => { const r = (D.parts_requests || []).find(x => x.id === reqId); return r && (typeof _prRequestItems === 'function' ? _prRequestItems(r) : []).find(x => x.id === itemId); };
+  const _pmo = window._prMarkOrdered;
+  if (typeof _pmo === 'function') window._prMarkOrdered = async function (reqId, itemId) { const r = await _pmo.apply(this, arguments); setTimeout(() => { const it = itemOf(reqId, itemId); if (it) attachHint('po-pn', 'po-vendor', it.name); }, 80); return r; };
+  const _psp = window._prSetPrice;
+  if (typeof _psp === 'function') window._prSetPrice = async function (reqId, itemId) { const r = await _psp.apply(this, arguments); setTimeout(() => { const it = itemOf(reqId, itemId); if (it) attachHint('es-pn', 'es-vendor', it.name); }, 80); return r; };
+
+  // ═════════ SETTINGS CARD ═════════
+  function renderCard() {
+    const body = g('settingsBody'); if (!body || !isAdminRole()) return;
+    let host = g('gp12CardHost');
+    if (!host) { host = document.createElement('div'); host.id = 'gp12CardHost'; const grid = body.firstElementChild; if (!grid) return; const after = g('moreCardHost') || g('extrasCardHost') || g('obCardHost'); grid.insertBefore(host, after ? after.nextSibling : (grid.children[2] || null)); }
+    const h = HO();
+    host.innerHTML = `<div class="card" style="padding:18px"><h3 style="margin:0 0 4px">Customer tags &amp; hand-over photos</h3><div style="color:var(--faint);font-size:13px;margin-bottom:14px;max-width:640px">Tags appear as coloured chips on customers and job cards, with a filter. The hand-over checklist makes sure the same photos are taken of every car before it is marked ready.</div>
+      <div style="display:grid;gap:14px"><div style="background:var(--bg2);border-radius:12px;padding:14px"><b>Customer tags</b><div style="font-size:12.5px;color:var(--faint);margin:6px 0 8px">One tag per line (up to 12). Colours are assigned in order.</div><div class="f-grp"><textarea id="g12-tags" rows="5">${esc(tagDefs().map(d => d.n).join('\n'))}</textarea></div><div style="margin-top:6px">${tagDefs().map(d => `<span class="gp12-chip" style="--c:${d.c}">${esc(d.n)}</span>`).join('')}</div></div>
+      <div style="background:var(--bg2);border-radius:12px;padding:14px"><label style="display:flex;gap:8px;align-items:center;font-weight:700"><input type="checkbox" id="g12-ho-on" ${h.enabled ? 'checked' : ''} style="width:16px;height:16px"> Hand-over photo checklist</label><div style="font-size:12.5px;color:var(--faint);margin:6px 0 8px">Before a car can be marked <b>Ready for pickup</b>, a photo for each item below must be on the job. Write one item per line: you decide what is needed.</div><div class="f-grp"><label>Photos required</label><textarea id="g12-ho-items" rows="6">${esc(h.items.join('\n'))}</textarea></div><label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="g12-ho-block" ${h.block ? 'checked' : ''} style="width:16px;height:16px"> Stop the car being marked ready until all are taken <span style="color:var(--faint)">(the owner can still skip)</span></label></div></div>
+      <div style="margin-top:14px"><button class="add-btn" type="button" onclick="gp12Save()">Save</button></div></div>`;
+  }
+  window.gp12Save = async function () {
+    const lines = id => [...new Set(String((g(id) || {}).value || '').split('\n').map(x => x.trim()).filter(Boolean))];
+    const old = tagDefs(), tags = lines('g12-tags').slice(0, 12).map((n, i) => { const o = old.find(d => norm(d.n) === norm(n)); return { n, c: o ? o.c : PAL[i % PAL.length] }; });
+    const items = lines('g12-ho-items').slice(0, 15), on = !!(g('g12-ho-on') || {}).checked;
+    if (on && !items.length) return showToast('Add at least one photo to the checklist, or switch it off', 'bad');
+    S().customer_tags = tags; S().handover = { enabled: on, items, block: !!(g('g12-ho-block') || {}).checked };
+    try { await wsSaveSettings(); } catch (e) { return showToast('Save failed: ' + (e.message || e), 'bad'); }
+    syncLabels(); showToast('Saved', 'good');
+  };
+  const _rs = window.renderSettings;
+  if (typeof _rs === 'function') window.renderSettings = async function () { const r = await _rs.apply(this, arguments); try { renderCard(); } catch (e) { console.warn('[gp12 card]', e); } return r; };
+  const _ea = window.enterApp;
+  if (typeof _ea === 'function') window.enterApp = function () { const r = _ea.apply(this, arguments); setTimeout(syncLabels, 3000); return r; };
+  window.__gp12 = { held, vendorHistory, tagDefs, HO, applyAdvance, syncLabels };
+})();
+</script>
+<script>
 // Settings → Extra features: live ON/OFF labels, ONE Save button at the bottom, and a floating "unsaved changes" bar.
 (function () {
-  const SAVERS = ['extrasSave', 'moreSave', 'bdSave'];            // the Extra-features cards' own Save buttons (bdSave re-renders, so it runs last)
-  const CARDS = '#extrasCardHost,#moreCardHost,#bdCardHost';       // (the Parts Exchange switch saves instantly, so it isn't tracked)
+  const SAVERS = ['extrasSave', 'moreSave', 'gp3Save', 'gp12Save', 'bdSave'];            // the Extra-features cards' own Save buttons (bdSave re-renders, so it runs last)
+  const CARDS = '#extrasCardHost,#moreCardHost,#bdCardHost,#gp3CardHost,#gp12CardHost';       // (the Parts Exchange switch saves instantly, so it isn't tracked)
   const st = document.createElement('style');
   st.textContent = SAVERS.map(f => `#settingsBody button[onclick="${f}()"]`).join(',') + `{display:none!important}
     #gpXFoot{order:99;display:none;margin-top:6px;padding:4px 0 24px}
