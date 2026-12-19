@@ -405,5 +405,9 @@ function done(id, d) {
 </script>
 <script src="i18n/gp-lang.js"></script>
 <script src="gp-busy.js"></script>
+<script src="gp-plate.js"></script>
+<script>
+new MutationObserver(function () { var el = document.getElementById('fPlate'); if (el && typeof W !== 'undefined' && W && W.country === 'AE') gpSplitPlate(el); }).observe(document.body, { childList: true, subtree: true });
+</script>
 </body>
 </html>
