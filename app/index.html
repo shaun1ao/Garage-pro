@@ -1820,6 +1820,10 @@ window.feedbackCriteria = feedbackCriteria;
 //  but never break the calling workflow.
 // ──────────────────────────────────────────────────────────────────────────
 function _plateNorm(p) { return String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+// Plate search that ignores spaces and dashes, so "BB72833" and "BB 72833" find each other.
+function gpPlateHas(plate, q) { const n = _plateNorm(q); return !!n && _plateNorm(plate).includes(n); }
+// UAE keeps the space between the plate code and number; other countries store plates without spaces.
+function gpPlateStore(p) { const s = String(p || '').trim().toUpperCase(); return (typeof ctry === 'function' && ctry().code === 'AE') ? s.replace(/\s+/g, ' ') : s.replace(/\s+/g, ''); }
 
 async function publishTracking(bookingId) {
   try {
@@ -5376,7 +5380,7 @@ async function renderBookings(force = false) {
   let list = D.bookings.slice();
   if (!document.getElementById('bkShowHidden')?.checked) list = list.filter(b => !b.hidden_at);
   if (q) list = list.filter(b =>
-    (b.plate||'').toLowerCase().includes(q) ||
+    gpPlateHas(b.plate, q) ||
     (b.cust_name||'').toLowerCase().includes(q) ||
     (b.id||'').toLowerCase().includes(q) ||
     (b.booking_no||'').toLowerCase().includes(q) ||
@@ -6901,7 +6905,7 @@ async function saveBooking(id) {
   const plateSuf    = v('bf-plate-suffix').toUpperCase();
   // Store the plate with ALL whitespace removed — easier to re-enter, and it
   // matches the normalized public-tracking key so lookups never miss.
-  const plate = ((plateFormat === 'uae' ? '' : plateFormat === 'bh' ? plateState + 'BH' : plateState) + plateSuf).replace(/\s+/g, '').toUpperCase();
+  const plate = gpPlateStore((plateFormat === 'uae' ? '' : plateFormat === 'bh' ? plateState + 'BH' : plateState) + plateSuf);
   const make       = v('bf-make');
   const model      = v('bf-model');
   const year       = v('bf-year');
@@ -7718,7 +7722,7 @@ async function renderJobs(force = false) {
   // default — the "Show hidden" checkbox brings them back for lookups.
   if (!document.getElementById('jbShowHidden')?.checked) list = list.filter(j => !j.hidden_at);
   if (q) list = list.filter(j =>
-    (j.plate||'').toLowerCase().includes(q) ||
+    gpPlateHas(j.plate, q) ||
     (j.cust_name||'').toLowerCase().includes(q) ||
     (j.mechanic||'').toLowerCase().includes(q) ||
     (j.type||'').toLowerCase().includes(q));
@@ -12084,7 +12088,7 @@ async function renderCustomers(force = false) {
   if (q) {
     // also match by plate (find customers whose plate matches a booking)
     const matchedNamesFromPlate = new Set(
-      D.bookings.filter(b => (b.plate || '').toLowerCase().includes(q)).map(b => b.cust_name)
+      D.bookings.filter(b => gpPlateHas(b.plate, q)).map(b => b.cust_name)
     );
     list = list.filter(c =>
       (c.name || '').toLowerCase().includes(q) ||
@@ -12288,7 +12292,7 @@ function _openVehicleForm(idx) {
   });
   setTimeout(() => document.getElementById('vf-plate')?.focus(), 50);
   document.getElementById('_vfSave').onclick = () => {
-    const plate = document.getElementById('vf-plate').value.replace(/\s+/g, '').toUpperCase();
+    const plate = gpPlateStore(document.getElementById('vf-plate').value);
     if (!plate) { document.getElementById('vf-err').textContent = 'Plate number is required.'; return; }
     const data = {
       plate,
@@ -14043,7 +14047,7 @@ async function renderParts(force = false) {
   const st = (document.getElementById('prStatus')?.value || '');
   if (q) list = list.filter(r =>
     (r.part_name || '').toLowerCase().includes(q) ||
-    (r.plate     || '').toLowerCase().includes(q) ||
+    gpPlateHas(r.plate, q) ||
     (r.requested_by || '').toLowerCase().includes(q));
   if (st) list = list.filter(r => (r.status || 'Pending') === st);
   list.sort((a,b) => (b.requested_at || '').localeCompare(a.requested_at || ''));
@@ -17318,7 +17322,7 @@ async function renderInvoices(force = false) {
   let list = all;
   if (q) list = list.filter(i =>
     (i.number || '').toLowerCase().includes(q) ||
-    (i.vehicle?.plate || '').toLowerCase().includes(q) ||
+    gpPlateHas(i.vehicle?.plate, q) ||
     (i.customer?.name || '').toLowerCase().includes(q));
   if (st === '__estimate__')   list = list.filter(i => !!i.is_estimate);
   else if (st === '__final__') list = list.filter(i => !i.is_estimate);
@@ -25762,7 +25766,7 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
     await syncFromInvoices();
     const q = WS.q.trim().toLowerCase(), qd = q.replace(/\D/g, '');
     const all = WS.items.filter(x => !x.void);
-    let rows = all.filter(x => !q || [x.plate, x.customer, x.invoice_no, x.item, x.vendor, x.vehicle].join(' ').toLowerCase().includes(q) || (qd.length >= 4 && String(x.phone || '').replace(/\D/g, '').includes(qd)));
+    let rows = all.filter(x => !q || [x.plate, x.customer, x.invoice_no, x.item, x.vendor, x.vehicle].join(' ').toLowerCase().includes(q) || gpPlateHas(x.plate, q) || (qd.length >= 4 && String(x.phone || '').replace(/\D/g, '').includes(qd)));
     const st = x => wStatus(x).k;
     const counts = { active: all.filter(x => ['active', 'soon'].includes(st(x))).length, soon: all.filter(x => st(x) === 'soon').length, claim: all.filter(openClaim).length, expired: all.filter(x => st(x) === 'expired').length };
     if (WS.f === 'active') rows = rows.filter(x => ['active', 'soon'].includes(st(x))); else if (WS.f === 'soon') rows = rows.filter(x => st(x) === 'soon'); else if (WS.f === 'claim') rows = rows.filter(openClaim); else if (WS.f === 'expired') rows = rows.filter(x => st(x) === 'expired');
@@ -26430,7 +26434,7 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
     const rows = MS.items.map(m => Object.assign({ m }, info(m)));
     const filters = { active: x => x.state === 'active' || x.state === 'upcoming', due: x => x.isDue, expiring: x => x.expiring, ended: x => ['expired', 'used', 'cancelled'].includes(x.state), all: () => true };
     const q = MS.q.trim().toLowerCase();
-    const list = rows.filter(filters[MS.f]).filter(x => !q || [x.m.customer, x.m.plate, x.m.phone, x.m.plan_name].join(' ').toLowerCase().includes(q)).sort((a, b) => String(a.due || a.m.end).localeCompare(String(b.due || b.m.end)));
+    const list = rows.filter(filters[MS.f]).filter(x => !q || [x.m.customer, x.m.plate, x.m.phone, x.m.plan_name].join(' ').toLowerCase().includes(q) || gpPlateHas(x.m.plate, q)).sort((a, b) => String(a.due || a.m.end).localeCompare(String(b.due || b.m.end)));
     const chip = (k, t) => `<button type="button" class="mini-btn" onclick="spFilter('${k}')" style="${MS.f === k ? 'border-color:var(--acc);color:var(--acc2)' : ''}">${t} <b>${rows.filter(filters[k]).length}</b></button>`;
     const STATE = { active: ['Active', 'var(--teal)'], upcoming: ['Starts later', 'var(--faint)'], expired: ['Expired', 'var(--red)'], used: ['All visits used', 'var(--faint)'], cancelled: ['Cancelled', 'var(--red)'] };
     badge();
@@ -27110,7 +27114,7 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
     const p = g('tab-sublets'); if (!p) return;
     const all = allSublets(), q = SB.q.trim().toLowerCase();
     const flt = { open: x => x.s.status === 'out' || x.s.status === 'ready', late: x => overdue(x.s), back: x => x.s.status === 'back', all: () => true }[SB.f];
-    const list = all.filter(flt).filter(x => !q || [x.j.plate, x.j.cust_name, x.s.vendor, x.s.desc].join(' ').toLowerCase().includes(q)).sort((a, b) => String(a.s.due || '9999').localeCompare(String(b.s.due || '9999')));
+    const list = all.filter(flt).filter(x => !q || [x.j.plate, x.j.cust_name, x.s.vendor, x.s.desc].join(' ').toLowerCase().includes(q) || gpPlateHas(x.j.plate, q)).sort((a, b) => String(a.s.due || '9999').localeCompare(String(b.s.due || '9999')));
     setBadge('sublets', all.filter(x => overdue(x.s)).length);
     const chip = (k, t, n) => `<button type="button" class="mini-btn" onclick="sbFilter('${k}')" style="${SB.f === k ? 'border-color:var(--acc);color:var(--acc2)' : ''}">${t} <b>${n}</b></button>`;
     p.innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px"><div><h2 style="margin:0">Outside work</h2><div style="color:var(--faint);font-size:13px;margin-top:3px">Work sent to specialists (denting, AC, machining…): who has it, what it costs, when it is due, and what you charge the customer.</div></div><button class="add-btn" type="button" onclick="sbNew()">+ Send out work</button></div>
@@ -29278,6 +29282,19 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
   const _go = window.gpSettingsOpen; if (typeof _go === 'function') window.gpSettingsOpen = function () { const r = _go.apply(this, arguments); setTimeout(ui, 0); return r; };
   const _sw = window.switchTab; if (typeof _sw === 'function') window.switchTab = function () { const r = _sw.apply(this, arguments); setTimeout(ui, 80); return r; };
   window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+})();
+</script>
+<script src="../gp-plate.js"></script>
+<script>
+// UAE workshops: code and number boxes wherever a plate is typed
+(function () {
+  const run = () => {
+    if (typeof ctry !== 'function' || ctry().code !== 'AE') return;
+    const em = () => document.getElementById('bf-plate-state');
+    const bf = document.getElementById('bf-plate-suffix'); if (bf) gpSplitPlate(bf, () => (em() || {}).value, em());
+    ['qb-plate', 'vf-plate'].forEach(id => { const el = document.getElementById(id); if (el) gpSplitPlate(el); });
+  };
+  new MutationObserver(run).observe(document.body, { childList: true, subtree: true });
 })();
 </script>
 <script src="../gp-busy.js"></script>
