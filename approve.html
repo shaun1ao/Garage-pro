@@ -143,12 +143,13 @@ function brandHead(){
   </div>`;
 }
 
-function itemHTML(kind, i, name, meta, exclGst, gstAmt, amount, state, avail){
+function itemHTML(kind, i, name, meta, exclGst, gstAmt, amount, state, avail, media){
   state = state || 'pending';
   // Only items the workshop explicitly dropped from the quote disappear —
   // rejected items stay visible and revisable (see the 'rejected' case below).
   if (state === 'dropped') return '';
   const key = kind + ':' + i;
+  const mediaLine = (Array.isArray(media) && media.length) ? `<div class="photos" style="margin-top:8px">${media.filter(m => /^https:\/\//.test(m.url || '')).map(m => m.type === 'video' ? `<video controls playsinline preload="metadata" src="${esc(m.url)}" style="height:92px;border-radius:9px;border:1px solid var(--brd)"></video>` : `<img src="${esc(m.thumb || m.url)}" alt="Photo of ${esc(name)}" loading="lazy" onclick="zoom('${esc(m.url)}')">`).join('')}</div>` : '';
   const availLine = avail ? `<div class="item-meta" style="color:#b45309;font-weight:600">Availability: ${esc(avail)}</div>` : '';
   const gstLine = gstAmt > 0
     ? `<div class="item-meta">${meta ? esc(meta) + ' · ' : ''}${fmt(exclGst)} + ${TAX} ${fmt(gstAmt)}</div>`
@@ -157,7 +158,7 @@ function itemHTML(kind, i, name, meta, exclGst, gstAmt, amount, state, avail){
   if (state === 'approved'){
     return `<div class="item locked" id="it-${esc(key)}">
       <div class="item-top">
-        <div><div class="item-name">${esc(name)}</div>${gstLine}${availLine}</div>
+        <div><div class="item-name">${esc(name)}</div>${gstLine}${availLine}${mediaLine}</div>
         <div class="amt">${fmt(amount)}</div>
       </div>
       <div class="locked-tag">✓ Already approved</div>
@@ -173,7 +174,7 @@ function itemHTML(kind, i, name, meta, exclGst, gstAmt, amount, state, avail){
     : '';
   return `<div class="item ${st}" id="it-${esc(key)}">
     <div class="item-top">
-      <div><div class="item-name">${esc(name)}</div>${gstLine}${availLine}${changedMindNote}</div>
+      <div><div class="item-name">${esc(name)}</div>${gstLine}${availLine}${mediaLine}${changedMindNote}</div>
       <div class="amt">${fmt(amount)}</div>
     </div>
     <div class="btns">
@@ -283,8 +284,8 @@ function render(){
     </div>
 
     <div id="items">
-      ${_apprOrder(lines).map(i => { const l = lines[i]; return itemHTML('line', i, l.name + (l.qty>1?' × '+l.qty:''), l.concern_title || 'Part', l.amount_excl_gst ?? l.amount, l.gst_amount || 0, l.amount, l.state, l.avail_text); }).join('')}
-      ${_apprOrder(charges).map(i => { const c = charges[i]; return itemHTML('charge', i, c.name, c.concern_title || 'Service / labour', c.amount_excl_gst ?? c.amount, c.gst_amount || 0, c.amount, c.state); }).join('')}
+      ${_apprOrder(lines).map(i => { const l = lines[i]; return itemHTML('line', i, l.name + (l.qty>1?' × '+l.qty:''), l.concern_title || 'Part', l.amount_excl_gst ?? l.amount, l.gst_amount || 0, l.amount, l.state, l.avail_text, l.media); }).join('')}
+      ${_apprOrder(charges).map(i => { const c = charges[i]; return itemHTML('charge', i, c.name, c.concern_title || 'Service / labour', c.amount_excl_gst ?? c.amount, c.gst_amount || 0, c.amount, c.state, '', c.media); }).join('')}
     </div>
 
     <div class="totrow"><span style="color:var(--dim)">Estimate total</span><span class="amt">${fmt(DATA.total)}</span></div>
