@@ -1827,6 +1827,16 @@ function gpAvailText(av, eta) {
   const d = Number(eta); if (av === 'in_stock') return lab;
   return lab + (d > 0 ? ' · ready in about ' + d + ' day' + (d === 1 ? '' : 's') : ' · time to be confirmed');
 }
+// Photos/clips the workshop chose to show the customer, attached to an estimate item by name.
+function gpMediaFor(j, itemName) {
+  const k = String(itemName || '').trim().toLowerCase(); if (!j || !k) return [];
+  return (j.shared_media || []).filter(x => String(x.item || '').trim().toLowerCase() === k && /^https:\/\//.test(x.url || '')).slice(0, 4).map(x => ({ url: x.url, thumb: x.thumb || x.url, type: x.type || 'photo' }));
+}
+// Deposit money currently held for a booking and/or its job (refunded ones don't count).
+function gpDepositFor(b, j) {
+  const sum = h => ((h && h.advances) || []).filter(a => !a.refunded_at).reduce((t, a) => t + Number(a.amount || 0), 0);
+  return sum(b) + sum(j);
+}
 function gpPlateHas(plate, q) { const n = _plateNorm(q); return !!n && _plateNorm(plate).includes(n); }
 // UAE keeps the space between the plate code and number; other countries store plates without spaces.
 function gpPlateStore(p) { const s = String(p || '').trim().toUpperCase(); return (typeof ctry === 'function' && ctry().code === 'AE') ? s.replace(/\s+/g, ' ') : s.replace(/\s+/g, ''); }
@@ -1877,6 +1887,9 @@ async function publishTracking(bookingId) {
       damage_pins: Array.isArray(j?.intake?.damage_pins)
         ? j.intake.damage_pins.map(p => ({ x: p.x, y: p.y, type: p.type || '', note: p.note || '' }))
         : [],
+      feed: (j && Array.isArray(j.shared_media) ? j.shared_media : []).slice(-12).reverse().map(x => ({ url: x.url, thumb: x.thumb || '', type: x.type || 'photo', caption: x.caption || '', flag: !!x.flag, at: x.at || '', by: x.by || '' })),
+      deposit: gpDepositFor(b, j),
+      currency: (typeof _cur === 'function' ? _cur() : '').trim(),
       history
     }, { merge: true });
   } catch (e) {
@@ -5412,7 +5425,7 @@ async function renderBookings(force = false) {
       const isCancelled = status === 'Cancelled';
       const isDelivered = status === 'Delivered';
       const canCancel = !isCancelled && !isDelivered;
-      return `<tr>
+      return `<tr data-bkid="${escapeHtml(b.id)}">
         <td class="k" style="font-family:'Courier New',monospace;font-size:12.5px">${escapeHtml(b.booking_no || '—')}${b.booking_ref ? `<br><span style="font-size:10.5px;color:var(--faint)">ref ${escapeHtml(b.booking_ref)}</span>` : ''}</td>
         <td class="k">${escapeHtml(b.date || '—')}</td>
         <td>${escapeHtml((b.time_start || b.time || '—') + (b.time_end ? ' – ' + b.time_end : ''))}</td>
@@ -5923,6 +5936,11 @@ function _bookingFormHTML(b) {
         <input id="bf-cost" type="number" min="0" step="100" value="${escapeHtml(b.cost_estimate || '')}" /></div>
       <div class="f-grp" style="grid-column:span 2"><label>Notes</label>
         <textarea id="bf-notes" placeholder="Symptoms, customer preferences, urgent flags…">${escapeHtml(b.notes || '')}</textarea></div>
+    </div>
+    <div class="f-row">
+      <div class="f-grp"><label>Call the customer if the cost goes over <span style="color:var(--faint);font-weight:500">(optional)</span></label>
+        <input id="bf-spend" type="number" min="0" step="100" placeholder="e.g. 5000" value="${escapeHtml(b.spend_limit || '')}" /></div>
+      <div></div>
     </div>
   `);
 
@@ -7015,6 +7033,7 @@ async function saveBooking(id) {
     cost_estimate: cost ? Number(cost) : 0,
     estimated_delivery: delivery,
     notes,
+    spend_limit: Number(document.getElementById('bf-spend')?.value) || 0,
     complaints: (_editingBooking?.complaints || []).slice(),
     status: existing ? (existing.status || 'Scheduled') : 'Scheduled',
     updated_at: nowStr()
@@ -9587,6 +9606,7 @@ async function _apprBuildDoc(j, inv, token) {
     return {
       name: l.name || '', qty: Number(l.qty || 1),
       ...(l.avail ? { avail_text: gpAvailText(l.avail, l.eta_days) } : {}),
+      ...(gpMediaFor(j, l.name).length ? { media: gpMediaFor(j, l.name) } : {}),
       amount_excl_gst: exclGst,
       gst_amount: gstAmt,
       amount: exclGst + gstAmt,
@@ -9600,6 +9620,7 @@ async function _apprBuildDoc(j, inv, token) {
     const gstAmt = _gpRound(amt * _chRate(c, inv, taxPct) / 100);
     return {
       name: c.name || '', amount_excl_gst: amt, gst_amount: gstAmt, amount: amt + gstAmt, state: c.approval || 'pending',
+      ...(gpMediaFor(j, c.name).length ? { media: gpMediaFor(j, c.name) } : {}),
       ...(c.concern_id != null ? { concern_id: c.concern_id, concern_item_idx: c.concern_item_idx ?? null, concern_title: c.concern_title || '' } : {})
     };
   });
@@ -10562,7 +10583,7 @@ window.openJobForm = function(id) {
             </select>
             <label class="mini-btn" style="cursor:pointer">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>Upload
-              <input id="jf-photo-input" type="file" accept="image/*" multiple style="display:none" onchange="_jobUploadPhotos(event)" />
+              <input id="jf-photo-input" type="file" accept="image/*,video/*" multiple style="display:none" onchange="_jobUploadPhotos(event)" />
             </label>
           </div>
           <div id="jf-photos" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;min-height:50px"></div>
@@ -11527,11 +11548,12 @@ function _drawJobPhotos() {
                       : 'rgba(99,159,255,.18);color:var(--blue)';
   wrap.innerHTML = photos.map(p => `
     <div style="position:relative;border-radius:9px;overflow:hidden;border:1px solid var(--brd);background:var(--bg2);aspect-ratio:1;cursor:zoom-in" onclick="_jobZoomPhoto('${escapeHtml(p.id)}')">
-      <img src="${escapeHtml(p.data)}" alt="${escapeHtml(p.label)}" loading="lazy" style="width:100%;height:100%;object-fit:cover" />
+      ${p.kind === 'video' ? `<video src="${escapeHtml(p.data)}#t=0.1" muted playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover"></video><span style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:26px;color:#fff;text-shadow:0 1px 6px #000">▶</span>` : `<img src="${escapeHtml(p.data)}" alt="${escapeHtml(p.label)}" loading="lazy" style="width:100%;height:100%;object-fit:cover" />`}
       <div style="position:absolute;top:6px;left:6px;padding:2px 7px;border-radius:100px;font-size:10px;font-weight:800;letter-spacing:.04em;background:${labelTint(p.label)}">${escapeHtml((p.label || 'Other').toUpperCase())}</div>
       <button type="button" onclick="event.stopPropagation();_jobRemovePhoto('${escapeHtml(p.id)}')"
         title="Delete photo"
         style="position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;cursor:pointer;font-size:13px;line-height:1;display:grid;place-items:center">×</button>
+      <button type="button" onclick="event.stopPropagation();gpShareMedia('${escapeHtml(p.id)}')" title="Show this to the customer on their tracking page" style="position:absolute;bottom:26px;right:6px;border:0;border-radius:100px;padding:3px 9px;font-size:10.5px;font-weight:800;cursor:pointer;background:${p.shared ? '#34b27b;color:#06251a' : 'rgba(0,0,0,.6);color:#fff'}">${p.shared ? '✓ Customer sees this' : '👁 Share'}</button>
       <div style="position:absolute;bottom:0;left:0;right:0;padding:6px 8px;background:linear-gradient(to top,rgba(0,0,0,.7),transparent);color:#fff;font-size:10.5px;line-height:1.2">
         ${escapeHtml((p.uploaded_at || '').slice(5, 16))}${p.uploaded_by ? ' · ' + escapeHtml(p.uploaded_by) : ''}
       </div>
@@ -21330,7 +21352,7 @@ async function renderWorkload(force = false) {
       veh_make: r.make || knownVeh?.make || vehParts[1] || '', veh_model: r.model || knownVeh?.model || vehParts.slice(2).join(' '), veh_year: r.year || knownVeh?.year || '', vin: r.vin || knownVeh?.vin || '', colour: r.colour || knownVeh?.colour || knownVeh?.color || '', fuel_type: fuelOk,
       service: r.service || 'Service', department: departments()[0] || 'Mechanical',
       date: r.date, time: r.time, time_start: r.time, time_end: end, estimated_delivery: r.date,
-      cost_estimate: 0, notes: (r.notes || '') + (r.loaner ? ((r.notes ? ' ' : '') + '[Customer asked for a courtesy car]') : ''), complaints: r.notes ? [{ text: r.notes }] : [],
+      cost_estimate: 0, spend_limit: Number(((String(r.notes || '').match(/Call me if the cost goes over\s*([\d.]+)/i)) || [])[1]) || 0, notes: (r.notes || '') + (r.loaner ? ((r.notes ? ' ' : '') + '[Customer asked for a courtesy car]') : ''), complaints: r.notes ? [{ text: r.notes }] : [],
       quick_created: true, source: 'online', online_request_id: id, loaner_requested: !!r.loaner,
       status: 'Scheduled', created_at: nowStr(), updated_at: nowStr(), lang: (window.GP && GP.valid(r.lang)) ? r.lang : ''
     };
@@ -29105,7 +29127,17 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
   };
 
   // ═════════ 3. ADVANCE PAYMENTS ═════════
-  const adv = j => (j && j.advances) || [];
+  // a deposit taken on the appointment moves onto the job card the first time the card is read
+  let _carrySave = null;
+  const carry = j => {
+    if (!j || !j.booking_id || !(D.jobs || []).includes(j)) return;
+    const b = (D.bookings || []).find(x => x.id === j.booking_id);
+    if (!b || !(b.advances || []).length) return;
+    j.advances = (j.advances || []).concat(b.advances); b.advances = [];
+    clearTimeout(_carrySave);
+    _carrySave = setTimeout(() => { Promise.all([wsSave('jobs', D.jobs), wsSave('bookings', D.bookings)]).then(() => applyAdvance(j.id, true)).catch(e => console.warn('[deposit carry]', e)); }, 50);
+  };
+  const adv = j => { carry(j); return (j && j.advances) || []; };
   const held = j => adv(j).filter(a => !a.refunded_at).reduce((t, a) => t + Number(a.amount || 0), 0);
   const METHODS = ['Cash', 'UPI', 'Card', 'Bank transfer', 'Cheque'];
   function creditInPlace(inv, net) {
@@ -29121,36 +29153,75 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
     const net = held(j); if (net === Number(inv.advance_credit || 0) && !force) return;
     creditInPlace(inv, net); inv.updated_at = nowStr(); try { await wsSave('invoices', D.invoices); } catch (e) { console.warn('[advance]', e); }
   }
-  window.gpAdvance = function (jobId) {
-    const j = jobOf(jobId); if (!j) return;
-    if (!SA()) return showToast('Only the Service Advisor or Owner can take advance payments', 'bad');
+  // A deposit sits on the job card, or on the appointment until its job card exists (then it moves across).
+  const holderOf = id => jobOf(id) || (D.bookings || []).find(x => x.id === id);
+  const isBk = h => !!h && !(D.jobs || []).includes(h);
+  const saveHolder = h => isBk(h) ? wsSave('bookings', D.bookings) : wsSave('jobs', D.jobs);
+  const whoLabel = h => (h && (h.plate || '')) + (h && h.cust_name ? ' · ' + h.cust_name : '');
+  window.gpAdvance = function (id) {
+    const j = holderOf(id); if (!j) return;
+    if (!SA()) return showToast('Only the Service Advisor or Owner can take deposits', 'bad');
     const list = adv(j).slice().reverse();
-    _openSubModal({ title: `Advance payment · ${j.plate || ''}`, size: '560px',
-      bodyHtml: `<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;background:var(--bg2);border:1px solid var(--brd);border-radius:10px;margin-bottom:14px"><span style="color:var(--dim)">Held for this job</span><b style="font-size:20px;color:${held(j) ? '#34b27b' : 'var(--txt)'}">${money(held(j))}</b></div>
-        ${list.length ? `<div style="margin-bottom:14px">${list.map(a => `<div style="display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--brd);border-radius:9px;margin-bottom:6px;${a.refunded_at ? 'opacity:.6' : ''}"><div style="flex:1"><b>${money(a.amount)}</b> <span style="color:var(--faint);font-size:12px">· ${esc(a.method)} · ${esc(String(a.at || '').slice(0, 10))}${a.by ? ' · ' + esc(a.by) : ''}${a.note ? ' · ' + esc(a.note) : ''}</span>${a.refunded_at ? `<div style="font-size:11.5px;color:#ef4444">Refunded ${esc(String(a.refunded_at).slice(0, 10))}</div>` : ''}</div>${a.refunded_at ? '' : `<button class="mini-btn danger" onclick="gp12Refund('${esc(jobId)}','${esc(a.id)}')">Refund</button>`}</div>`).join('')}</div>` : ''}
-        <div style="font-weight:700;margin-bottom:8px">Take an advance</div>
+    _openSubModal({ title: `Deposit · ${j.plate || ''}`, size: '560px',
+      bodyHtml: `<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;background:var(--bg2);border:1px solid var(--brd);border-radius:10px;margin-bottom:14px"><span style="color:var(--dim)">Deposit held</span><b style="font-size:20px;color:${held(j) ? '#34b27b' : 'var(--txt)'}">${money(held(j))}</b></div>
+        ${list.length ? `<div style="margin-bottom:14px">${list.map(a => `<div style="display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--brd);border-radius:9px;margin-bottom:6px;${a.refunded_at ? 'opacity:.6' : ''}"><div style="flex:1"><b>${money(a.amount)}</b> <span style="color:var(--faint);font-size:12px">· ${esc(a.method)} · ${esc(String(a.at || '').slice(0, 10))}${a.by ? ' · ' + esc(a.by) : ''}${a.note ? ' · ' + esc(a.note) : ''}</span>${a.refunded_at ? `<div style="font-size:11.5px;color:#ef4444">Refunded ${esc(String(a.refunded_at).slice(0, 10))}</div>` : ''}</div>${a.refunded_at ? '' : `<button class="mini-btn danger" onclick="gp12Refund('${esc(id)}','${esc(a.id)}')">Refund</button>`}</div>`).join('')}</div>` : ''}
+        <div style="font-weight:700;margin-bottom:8px">Take a deposit</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="f-grp"><label>Amount</label><input id="gp12-aamt" type="number" min="1" step="1" placeholder="e.g. 2000"></div><div class="f-grp"><label>Paid by</label><select id="gp12-ameth">${METHODS.map(m => `<option>${m}</option>`).join('')}</select></div></div>
         <div class="f-grp"><label>Note <span style="color:var(--faint);font-weight:500">(optional)</span></label><input id="gp12-anote" type="text" placeholder="e.g. toward brake parts"></div>
         <div class="f-err" id="gp12-aerr"></div>
-        <div style="font-size:12px;color:var(--faint);line-height:1.5">The advance is credited on the final invoice automatically. If the job is cancelled you will be asked to mark it refunded.</div>`,
-      footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Close</button><button class="fbtn fbtn-save" onclick="gp12AdvAdd('${esc(jobId)}')">Record advance</button>` });
+        <div style="font-size:12px;color:var(--faint);line-height:1.5">The deposit is taken off the final invoice automatically, and the customer sees it on their tracking page. If the job is cancelled you will be asked to mark it refunded.</div>`,
+      footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Close</button><button class="fbtn fbtn-save" onclick="gp12AdvAdd('${esc(id)}')">Record deposit</button>` });
   };
-  window.gp12AdvAdd = async function (jobId) {
-    const j = jobOf(jobId), e = g('gp12-aerr'), amt = Math.round(Number((g('gp12-aamt') || {}).value) * 100) / 100;
+  window.gp12AdvAdd = async function (id) {
+    const j = holderOf(id), e = g('gp12-aerr'), amt = Math.round(Number((g('gp12-aamt') || {}).value) * 100) / 100;
     if (!j) return; if (!(amt > 0)) { if (e) e.textContent = 'Enter the amount received.'; return; }
     j.advances = adv(j).concat([{ id: uid('adv'), amount: amt, method: (g('gp12-ameth') || {}).value || 'Cash', note: ((g('gp12-anote') || {}).value || '').trim().slice(0, 120), at: nowStr(), by: (currentWorker && currentWorker.name) || '' }]);
     j.updated_at = nowStr();
-    try { await wsSave('jobs', D.jobs); await applyAdvance(jobId); } catch (x) { if (e) e.textContent = 'Could not save: ' + (x.message || x); return; }
-    try { audit('advance-taken', `${j.plate}: ${money(amt)}`, { job_id: jobId }); } catch (_) {}
-    showToast(`Advance of ${money(amt)} recorded`, 'good'); gpAdvance(jobId); try { renderJobs(); } catch (_) {}
+    try { await saveHolder(j); if (!isBk(j)) await applyAdvance(id); } catch (x) { if (e) e.textContent = 'Could not save: ' + (x.message || x); return; }
+    try { audit('advance-taken', `${j.plate}: ${money(amt)}`, { job_id: id }); } catch (_) {}
+    try { const bid = isBk(j) ? j.id : j.booking_id; if (bid) publishTracking(bid); } catch (_) {}
+    showToast(`Deposit of ${money(amt)} recorded`, 'good'); gpAdvance(id); try { renderJobs(); } catch (_) {} try { renderBookings(); } catch (_) {}
   };
-  window.gp12Refund = async function (jobId, advId) {
-    const j = jobOf(jobId), a = adv(j).find(x => x.id === advId); if (!a) return;
-    if (!(await customConfirm(`Mark ${money(a.amount)} as refunded to the customer? Hand the money back yourself, this only records it.`, { title: 'Refund advance', okLabel: 'Mark refunded' }))) return;
+  window.gp12Refund = async function (id, advId) {
+    const j = holderOf(id), a = adv(j).find(x => x.id === advId); if (!a) return;
+    if (!(await customConfirm(`Mark ${money(a.amount)} as refunded to the customer? Hand the money back yourself, this only records it.`, { title: 'Refund deposit', okLabel: 'Mark refunded' }))) return;
     a.refunded_at = nowStr(); a.refunded_by = (currentWorker && currentWorker.name) || ''; j.updated_at = nowStr();
-    try { await wsSave('jobs', D.jobs); await applyAdvance(jobId); audit('advance-refunded', `${j.plate}: ${money(a.amount)}`, { job_id: jobId }); } catch (x) { return showToast('Could not save: ' + (x.message || x), 'bad'); }
-    showToast('Marked as refunded', 'good'); gpAdvance(jobId); try { renderJobs(); } catch (_) {}
+    try { await saveHolder(j); if (!isBk(j)) await applyAdvance(id); audit('advance-refunded', `${j.plate}: ${money(a.amount)}`, { job_id: id }); } catch (x) { return showToast('Could not save: ' + (x.message || x), 'bad'); }
+    try { const bid = isBk(j) ? j.id : j.booking_id; if (bid) publishTracking(bid); } catch (_) {}
+    showToast('Marked as refunded', 'good'); gpAdvance(id); try { renderJobs(); } catch (_) {} try { renderBookings(); } catch (_) {}
   };
+  // appointments list: Deposit button + chip, and an overview of every deposit held
+  function decorateBookings() {
+    const wrap = g('bkTableWrap'); if (!wrap) return;
+    wrap.querySelectorAll('tbody tr[data-bkid]').forEach(tr => {
+      if (tr.dataset.gp12) return; tr.dataset.gp12 = '1';
+      const b = (D.bookings || []).find(x => x.id === tr.dataset.bkid); if (!b) return;
+      const tds = tr.children, act = tr.querySelector('.row-act');
+      if (held(b) > 0 && tds[3]) tds[3].insertAdjacentHTML('beforeend', `<div style="margin-top:4px"><span class="gp12-chip" style="--c:#34b27b" title="Deposit held">Deposit ${money(held(b))}</span></div>`);
+      if (act && SA() && !['Cancelled', 'Delivered'].includes(b.status || '')) act.insertAdjacentHTML('afterbegin', `<button class="mini-btn" onclick="gpAdvance('${esc(b.id)}')" title="Take or refund a deposit">Deposit</button>`);
+    });
+  }
+  const _rb = window.renderBookings;
+  if (typeof _rb === 'function') window.renderBookings = async function () { const r = await _rb.apply(this, arguments); try { decorateBookings(); addDepositBtn('tab-bookings'); } catch (e) { console.warn('[gp12 bookings]', e); } return r; };
+  function allDeposits() {
+    const out = [];
+    (D.jobs || []).forEach(j => { const h = held(j); if (h > 0 && !['Delivered', 'Cancelled'].includes(j.status || '')) out.push({ id: j.id, who: whoLabel(j), what: 'Job card · ' + (j.status || ''), amt: h }); });
+    (D.bookings || []).forEach(b => { const h = held(b); if (h > 0 && !['Cancelled', 'Delivered'].includes(b.status || '')) out.push({ id: b.id, who: whoLabel(b), what: 'Appointment · ' + (b.date || ''), amt: h }); });
+    return out;
+  }
+  window.gpDepositsOverview = function () {
+    const rows = allDeposits(), total = rows.reduce((t, r) => t + r.amt, 0);
+    _openSubModal({ title: 'Deposits held', size: '600px',
+      bodyHtml: `<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;background:var(--bg2);border:1px solid var(--brd);border-radius:10px;margin-bottom:12px"><span style="color:var(--dim)">${rows.length} customer${rows.length === 1 ? '' : 's'}</span><b style="font-size:20px;color:#34b27b">${money(total)}</b></div>` +
+        (rows.length ? rows.map(r => `<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--brd);border-radius:9px;margin-bottom:6px"><div style="flex:1"><b>${esc(r.who)}</b><div style="font-size:12px;color:var(--faint)">${esc(r.what)}</div></div><b>${money(r.amt)}</b><button class="mini-btn" onclick="gpAdvance('${esc(r.id)}')">Open</button></div>`).join('') : '<div style="padding:20px;text-align:center;color:var(--faint)">No deposits held right now. Use the Deposit button on an appointment or job card.</div>'),
+      footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Close</button>` });
+  };
+  function addDepositBtn(tabId) {
+    const tb = document.querySelector('#' + tabId + ' .toolbar'); if (!tb) return;
+    const n = allDeposits().length, old = tb.querySelector('.gp12-depbtn');
+    if (old) { old.textContent = 'Deposits held' + (n ? ' (' + n + ')' : ''); return; }
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'mini-btn gp12-depbtn'; b.textContent = 'Deposits held' + (n ? ' (' + n + ')' : ''); b.title = 'Every deposit the customers have paid in advance'; b.onclick = () => gpDepositsOverview(); tb.appendChild(b);
+  }
   // invoice: credit shown + applied even on the very first print
   const _rh = window._invoiceHTMLFromRecord;
   if (typeof _rh === 'function') window._invoiceHTMLFromRecord = _invoiceHTMLFromRecord = function (inv, opts) {
@@ -29172,16 +29243,16 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
     const j = jobOf(jobId); if (!j) return;
     if (j.status === 'Cancelled' && held(j) > 0 && !j.advance_refund_asked && SA()) {
       j.advance_refund_asked = true; try { await wsSave('jobs', D.jobs); } catch (_) {}
-      if (await customConfirm(`${j.plate} is cancelled and ${money(held(j))} advance is still held. Mark it as refunded to the customer?`, { title: 'Refund the advance?', okLabel: 'Mark refunded' })) {
+      if (await customConfirm(`${j.plate} is cancelled and ${money(held(j))} deposit is still held. Mark it as refunded to the customer?`, { title: 'Refund the deposit?', okLabel: 'Mark refunded' })) {
         adv(j).filter(a => !a.refunded_at).forEach(a => { a.refunded_at = nowStr(); a.refunded_by = (currentWorker && currentWorker.name) || ''; });
-        try { await wsSave('jobs', D.jobs); await applyAdvance(jobId); audit('advance-refunded', `${j.plate}: cancelled job`, { job_id: jobId }); showToast('Advance marked as refunded', 'good'); } catch (_) {}
-      } else showToast('The advance is still held — refund it from the job’s Advance button', 'bad');
+        try { await wsSave('jobs', D.jobs); await applyAdvance(jobId); audit('advance-refunded', `${j.plate}: cancelled job`, { job_id: jobId }); showToast('Deposit marked as refunded', 'good'); } catch (_) {}
+      } else showToast('The deposit is still held — refund it from the job’s Deposit button', 'bad');
     }
   }
   const _mj2 = window.markJobStatus;
   if (typeof _mj2 === 'function') window.markJobStatus = async function (jobId, status) {
     const r = await _mj2.apply(this, arguments);
-    try { await afterStatus(jobId, status); const j = jobOf(jobId); if (status === 'Estimate Approved' && j && SA() && !adv(j).length && await customConfirm('The estimate is approved. Take an advance payment from the customer for this job?', { title: 'Advance payment', okLabel: 'Take advance' })) gpAdvance(jobId); } catch (e) { console.warn(e); }
+    try { await afterStatus(jobId, status); const j = jobOf(jobId); if (status === 'Estimate Approved' && j && SA() && !adv(j).length && await customConfirm('The estimate is approved. Take a deposit from the customer for this job?', { title: 'Deposit', okLabel: 'Take deposit' })) gpAdvance(jobId); } catch (e) { console.warn(e); }
     return r;
   };
   const _sj3 = window.saveJob;
@@ -29199,14 +29270,15 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
       if (!tr.dataset.gp12) {
         tr.dataset.gp12 = '1';
         if (c && (c.tags || []).length && tds[3]) tds[3].insertAdjacentHTML('beforeend', `<div style="margin-top:5px">${chipsOf(c)}</div>`);
-        if (held(j) > 0 && tds[7]) tds[7].insertAdjacentHTML('beforeend', `<div style="margin-top:5px"><span class="gp12-chip" style="--c:#34b27b" title="Advance held">Advance ${money(held(j))}</span></div>`);
+        if (held(j) > 0 && tds[7]) tds[7].insertAdjacentHTML('beforeend', `<div style="margin-top:5px"><span class="gp12-chip" style="--c:#34b27b" title="Deposit held">Deposit ${money(held(j))}</span></div>`);
         const act = tr.querySelector('.row-act');
-        if (act && SA() && !['Delivered', 'Cancelled'].includes(j.status)) act.insertAdjacentHTML('afterbegin', `<button class="mini-btn" onclick="gpAdvance('${esc(j.id)}')" title="Take or refund an advance payment">Advance</button>`);
+        if (act && SA() && !['Delivered', 'Cancelled'].includes(j.status)) act.insertAdjacentHTML('afterbegin', `<button class="mini-btn" onclick="gpAdvance('${esc(j.id)}')" title="Take or refund a deposit">Deposit</button>`);
       }
       const ok = !want || ((c && c.tags) || []).some(t => norm(t) === norm(want));
       tr.style.display = ok ? '' : 'none'; if (ok) shown++;
     });
     if (want && g('jbCount')) g('jbCount').textContent = shown;
+    try { addDepositBtn('tab-jobs'); } catch (_) {}
   }
   const _rj = window.renderJobs;
   if (typeof _rj === 'function') window.renderJobs = function () { const r = _rj.apply(this, arguments); const run = () => { try { decorateJobs(); } catch (e) { console.warn('[gp12 jobs]', e); } }; Promise.resolve(r).then(run, run); run(); return r; };
@@ -29216,7 +29288,7 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
     const r = _oj2.apply(this, arguments);
     Promise.resolve(r).then(() => setTimeout(() => { try {
       const j = id && jobOf(id), strip = document.querySelector('#gpModalBody .gp-sticky-in-body > div'); if (!j || !strip || g('gp12-adv-btn') || !SA() || ['Delivered', 'Cancelled'].includes(j.status)) return;
-      const b = document.createElement('button'); b.type = 'button'; b.id = 'gp12-adv-btn'; b.className = 'mini-btn'; b.textContent = held(j) > 0 ? `Advance ${money(held(j))}` : 'Advance'; b.onclick = () => gpAdvance(id); strip.appendChild(b);
+      const b = document.createElement('button'); b.type = 'button'; b.id = 'gp12-adv-btn'; b.className = 'mini-btn'; b.textContent = held(j) > 0 ? `Deposit ${money(held(j))}` : 'Deposit'; b.onclick = () => gpAdvance(id); strip.appendChild(b);
     } catch (_) {} }, 120));
     return r;
   };
@@ -29414,6 +29486,117 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
     } catch (e) { console.warn('[avail received]', e); }
     return r;
   };
+})();
+</script>
+<script>
+// Customer-facing extras: share photos/clips on the tracking page and the estimate, and the customer's spending limit
+(function () {
+  const g = id => document.getElementById(id);
+  const esc = s => escapeHtml(String(s == null ? '' : s));
+  const money = n => (typeof _cur === 'function' ? _cur() : '₹') + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  const jobOf = id => (D.jobs || []).find(x => x.id === id);
+  const SA = () => { try { return isServiceAdvisorRole() || isAdminRole(); } catch (_) { return false; } };
+  const css = document.createElement('style');
+  css.textContent = '.gp14-lim{margin:0 0 12px;padding:11px 14px;border-radius:10px;border:1px solid var(--brd);background:var(--bg2);font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.gp14-lim.over{border-color:rgba(239,68,68,.7);background:rgba(239,68,68,.13)}';
+  document.head.appendChild(css);
+
+  // ═════════ video clips ═════════
+  const _upj = window.uploadJobPhoto;
+  if (typeof _upj === 'function') window.uploadJobPhoto = async function (jobId, file, label) {
+    if (!file || !/^video\//.test(file.type || '')) return _upj.apply(this, arguments);
+    if (file.size > 40 * 1024 * 1024) throw new Error('That clip is too large (max 40 MB). Record a shorter one.');
+    const form = new FormData(); form.append('file', file, file.name || 'clip.mp4'); form.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+    const resp = await fetch(CLOUDINARY_UPLOAD_URL.replace('/image/upload', '/video/upload'), { method: 'POST', body: form });
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok || !data || !data.secure_url) throw new Error((data && data.error && data.error.message) || 'Video upload failed. The Cloudinary upload preset may not allow video.');
+    const meta = { id: uid('photo'), job_id: jobId, label: (label || 'Other').trim() || 'Other', kind: 'video', uploaded_at: nowStr(), uploaded_by: (currentWorker && currentWorker.name) || '' };
+    await wsCol('job_photos').doc(meta.id).set({ ...meta, data: data.secure_url });
+    return meta;
+  };
+  const _zoom = window._jobZoomPhoto;
+  if (typeof _zoom === 'function') window._jobZoomPhoto = function (pid) {
+    const p = (((typeof _editingJob !== 'undefined' && _editingJob) || {}).photos || []).find(x => x.id === pid);
+    if (p && p.kind === 'video') return _openSubModal({ title: esc(p.label || 'Clip'), size: '720px', bodyHtml: '<video controls autoplay playsinline src="' + esc(p.data) + '" style="width:100%;max-height:70vh;border-radius:10px;background:#000"></video>', footHtml: '<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Close</button>' });
+    return _zoom.apply(this, arguments);
+  };
+
+  // ═════════ share a photo / clip with the customer ═════════
+  const thumbOf = (url, type) => {
+    if (!/^https:\/\/res\.cloudinary\.com\//.test(url)) return url;
+    return type === 'video' ? url.replace('/video/upload/', '/video/upload/so_0,w_480,h_360,c_fill/').replace(/\.[a-z0-9]+$/i, '.jpg') : url.replace('/image/upload/', '/image/upload/w_480,h_360,c_fill/');
+  };
+  window.gpShareMedia = function (pid) {
+    const jb = (typeof _editingJob !== 'undefined' && _editingJob) || {}, p = (jb.photos || []).find(x => x.id === pid); if (!p) return;
+    if (!/^https:\/\//.test(p.data || '')) return showToast('This older photo cannot be shared. Upload it again.', 'bad');
+    const items = [...(jb.est_parts || []).map(x => x.name), ...(jb.est_services || []).map(x => x.name)].filter(n => n && String(n).trim());
+    _openSubModal({ title: p.shared ? 'Shown to the customer' : 'Show to the customer', size: '520px',
+      bodyHtml: '<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">' + (p.kind === 'video' ? '<div style="width:96px;height:72px;border-radius:8px;background:#000;display:grid;place-items:center;color:#fff">▶</div>' : '<img src="' + esc(thumbOf(p.data, 'photo')) + '" style="width:96px;height:72px;object-fit:cover;border-radius:8px">') + '<div style="font-size:12.5px;color:var(--dim);line-height:1.5">The customer sees this on their tracking page' + (items.length ? ', and next to the estimate item you pick' : '') + '.</div></div>' +
+        '<div class="f-grp"><label>What is it? <span style="color:var(--faint);font-weight:500">(the customer reads this)</span></label><input id="sm-cap" type="text" maxlength="140" value="' + esc(p.caption || '') + '" placeholder="e.g. Front brake pads worn to the metal"></div>' +
+        '<div class="f-grp"><label>Show beside this estimate item</label><select id="sm-item"><option value="">General update (tracking page only)</option>' + items.map(n => '<option value="' + esc(n) + '" ' + (String(p.item || '').toLowerCase() === String(n).toLowerCase() ? 'selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></div>' +
+        '<label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="sm-flag" ' + (p.flag ? 'checked' : '') + ' style="width:16px;height:16px"> Needs the customer’s decision (marks it “Needs your decision”)</label>',
+      footHtml: '<button class="fbtn fbtn-cancel" onclick="closeSubModal()">Cancel</button><div style="flex:1"></div>' + (p.shared ? '<button class="fbtn fbtn-cancel" onclick="gpShareSave(\'' + esc(pid) + '\',false)">Stop sharing</button>' : '') + '<button class="fbtn fbtn-save" onclick="gpShareSave(\'' + esc(pid) + '\',true)">' + (p.shared ? 'Update' : 'Share with customer') + '</button>' });
+  };
+  window.gpShareSave = async function (pid, on) {
+    const jb = (typeof _editingJob !== 'undefined' && _editingJob) || {}, p = (jb.photos || []).find(x => x.id === pid), j = jobOf(jb.id); if (!p || !j) return;
+    const cap = ((g('sm-cap') || {}).value || '').trim().slice(0, 140), item = (g('sm-item') || {}).value || '', flag = !!(g('sm-flag') || {}).checked, type = p.kind === 'video' ? 'video' : 'photo';
+    try {
+      await wsCol('job_photos').doc(pid).update({ shared: !!on, caption: cap, item, flag });
+      Object.assign(p, { shared: !!on, caption: cap, item, flag });
+      j.shared_media = (j.shared_media || []).filter(x => x.id !== pid);
+      if (on) j.shared_media.push({ id: pid, url: p.data, thumb: thumbOf(p.data, type), type, caption: cap, item, flag, at: nowStr(), by: (currentWorker && currentWorker.name) || '' });
+      j.shared_media = j.shared_media.slice(-24); j.updated_at = nowStr();
+      await wsSave('jobs', D.jobs);
+      if (j.booking_id) publishTracking(j.booking_id);
+    } catch (e) { return showToast('Could not save: ' + (e.message || e), 'bad'); }
+    closeSubModal(); try { _drawJobPhotos(); } catch (_) {}
+    showToast(on ? 'The customer can now see this on their tracking page' : 'No longer shown to the customer', 'good');
+    try { audit(on ? 'media-shared' : 'media-unshared', (j.plate || '') + ' · ' + (cap || type), { job_id: j.id }); } catch (_) {}
+    if (on && item) showToast('To show it beside the estimate item, re-send the estimate', 'good');
+  };
+
+  // ═════════ customer's spending limit ═════════
+  const limitOf = j => { const jl = Number(j && j.spend_limit); if (jl > 0) return jl; const b = (D.bookings || []).find(x => x.id === (j && j.booking_id)); return Number(b && b.spend_limit) || 0; };
+  function estTotal(j) {
+    let est = 0, act = 0;
+    (j.est_parts || []).forEach(p => est += Number(p.qty || 1) * Number(p.price || 0)); (j.est_services || []).forEach(x => est += Number(x.price || 0));
+    (j.parts || []).forEach(p => act += Number(p.qty || 1) * Number(p.unit_price || 0)); (j.service_charges || []).forEach(c => act += Number(c.amount || 0));
+    let it = 0; try { const inv = (D.invoices || []).find(i => i.job_id === j.id && i.status !== 'Cancelled'); if (inv) it = _invoiceTotals(inv).roundOff; } catch (_) {}
+    return Math.max(est, act, it);
+  }
+  const isOver = j => { const l = limitOf(j); if (!(l > 0) || ['Delivered', 'Cancelled'].includes(j.status || '')) return false; const t = estTotal(j); return t > l && !(j.limit_ack && t <= Number(j.limit_ack.amount || 0)); };
+  window.gpLimitAck = async function (id) { const j = jobOf(id); if (!j) return; j.limit_ack = { amount: estTotal(j), at: nowStr(), by: (currentWorker && currentWorker.name) || '' }; j.updated_at = nowStr(); try { await wsSave('jobs', D.jobs); audit('spend-limit-called', (j.plate || '') + ' · customer told ' + money(j.limit_ack.amount), { job_id: id }); } catch (e) { return showToast('Could not save: ' + (e.message || e), 'bad'); } showToast('Recorded. It will flag again if the cost rises further', 'good'); drawBanner(id); try { renderJobs(); } catch (_) {} };
+  window.gpSetLimit = function (id) {
+    const j = jobOf(id); if (!j) return; if (!SA()) return showToast('Only the Service Advisor or Owner can change this', 'bad');
+    _openSubModal({ title: 'Customer spending limit · ' + (j.plate || ''), size: '460px', bodyHtml: '<div class="f-grp"><label>Call the customer if the cost goes over</label><input id="gp14-lim" type="number" min="0" step="100" value="' + esc(limitOf(j) || '') + '" placeholder="e.g. 5000"></div><div style="font-size:12px;color:var(--faint);line-height:1.5">Leave blank for no limit. The job card and job list flag it in red once the estimate passes this amount.</div>', footHtml: '<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Cancel</button><button class="fbtn fbtn-save" onclick="gpSaveLimit(\'' + esc(id) + '\')">Save</button>' });
+  };
+  window.gpSaveLimit = async function (id) { const j = jobOf(id); if (!j) return; const v = Number((g('gp14-lim') || {}).value) || 0; j.spend_limit = v; j.limit_ack = null; j.updated_at = nowStr(); try { await wsSave('jobs', D.jobs); } catch (e) { return showToast('Could not save: ' + (e.message || e), 'bad'); } closeSubModal(); drawBanner(id); try { renderJobs(); } catch (_) {} };
+  function drawBanner(id) {
+    const j = jobOf(id), body = g('gpModalBody'); if (!j || !body) return; const old = g('gp14-lim'); if (old) old.remove();
+    const l = limitOf(j); if (!l && !SA()) return; const t = estTotal(j), over = isOver(j);
+    const html = !l ? '<div id="gp14-lim" class="gp14-lim"><span style="color:var(--faint)">No spending limit set by the customer.</span><button class="mini-btn" type="button" onclick="gpSetLimit(\'' + esc(id) + '\')">Set one</button></div>'
+      : '<div id="gp14-lim" class="gp14-lim ' + (over ? 'over' : '') + '"><span style="flex:1;min-width:220px">' + (over ? '<b style="color:#ef4444">Over the customer’s limit.</b> They asked to be called if the cost goes over <b>' + money(l) + '</b>. The estimate is now <b>' + money(t) + '</b>. Call them before going ahead.' : 'Customer asked to be called if the cost goes over <b>' + money(l) + '</b>. Estimate so far: ' + money(t) + (j.limit_ack ? ' · customer called ' + esc(String(j.limit_ack.at).slice(0, 10)) : '') + '.') + '</span>' + (over && SA() ? '<button class="mini-btn good" type="button" onclick="gpLimitAck(\'' + esc(id) + '\')">I called the customer</button>' : '') + (SA() ? '<button class="mini-btn" type="button" onclick="gpSetLimit(\'' + esc(id) + '\')">Change</button>' : '') + '</div>';
+    body.insertAdjacentHTML('afterbegin', html);
+  }
+  const _oj = window.openJobForm;
+  if (typeof _oj === 'function') window.openJobForm = function (id) { const r = _oj.apply(this, arguments); Promise.resolve(r).then(() => setTimeout(() => { try { if (id) drawBanner(id); } catch (e) { console.warn('[limit banner]', e); } }, 160)); return r; };
+  const _rj = window.renderJobs;
+  if (typeof _rj === 'function') window.renderJobs = function () {
+    const r = _rj.apply(this, arguments);
+    const run = () => { try { const wrap = g('jbTableWrap'); if (!wrap) return; wrap.querySelectorAll('tbody tr').forEach(tr => { const cb = tr.querySelector('input[data-jb-sel]'); if (!cb || tr.dataset.gp14) return; const j = jobOf(cb.getAttribute('data-jb-sel')); if (!j) return; tr.dataset.gp14 = '1'; if (isOver(j) && tr.children[7]) tr.children[7].insertAdjacentHTML('beforeend', '<div style="margin-top:5px"><span class="gp12-chip" style="--c:#ef4444" title="The estimate is over the amount the customer asked to be called about">Over limit ' + money(limitOf(j)) + '</span></div>'); }); } catch (e) { console.warn('[limit chips]', e); } };
+    Promise.resolve(r).then(run, run); run(); return r;
+  };
+  const _sj = window.saveJob;
+  if (typeof _sj === 'function') window.saveJob = async function (id) {
+    const r = await _sj.apply(this, arguments);
+    try { const j = jobOf(id); if (j && isOver(j)) { const t = estTotal(j); if (Number(j.limit_notified || 0) < t) { j.limit_notified = t; await wsSave('jobs', D.jobs); showToast('The estimate is over the customer’s limit. Call them first.', 'bad'); notify({ kind: 'spend-limit', message: (j.plate || '') + ': estimate ' + money(t) + ' is over the ' + money(limitOf(j)) + ' the customer asked to be called about.', target: { role: 'service_advisor' }, job_id: j.id }); } } } catch (e) { console.warn('[limit notify]', e); }
+    return r;
+  };
+  const _es = window.estSend;
+  if (typeof _es === 'function') window.estSend = async function (jobId, o) {
+    try { const j = jobOf(jobId); if (j && !(o && o.quiet) && isOver(j) && !(await customConfirm('This estimate is ' + money(estTotal(j)) + ', over the ' + money(limitOf(j)) + ' the customer asked to be called about. Have you spoken to them?', { title: 'Over the customer’s limit', okLabel: 'Send anyway', danger: false }))) return; } catch (_) {}
+    return _es.apply(this, arguments);
+  };
+  window.__gp14 = { limitOf, estTotal, isOver, thumbOf };
 })();
 </script>
 <script src="../gp-plate.js"></script>
