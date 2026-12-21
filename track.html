@@ -676,6 +676,7 @@ function _trackExtrasHTML(data){
       <div class="tx-t"><b>${_trackEsc(lo.car)}</b>${lo.plate ? ' · ' + _trackEsc(lo.plate) : ''}</div>
       <div class="tx-t">Please bring it back by <b>${_trackEsc(_trackDate(lo.due))}</b> with the fuel level it had when you took it.</div></div>`;
   }
+  if (Number(data.deposit) > 0) h += `<div class="tx-card"><div class="tx-h">Deposit received</div><div class="tx-t"><b>${_trackMoney(data.deposit, data.currency ? data.currency + ' ' : '')}</b> is held for this job and will be taken off your final bill.</div></div>`;
   const feed = (Array.isArray(data.feed) ? data.feed : []).filter(x => _trackSafeUrl(x.url));
   if (feed.length) {
     h += `<div class="tx-card"><div class="tx-h">From the workshop floor</div><div class="tx-sub">Photos and clips from your mechanic, newest first.</div><div class="tx-feed">` +
