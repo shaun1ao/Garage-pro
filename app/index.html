@@ -1821,6 +1821,12 @@ window.feedbackCriteria = feedbackCriteria;
 // ──────────────────────────────────────────────────────────────────────────
 function _plateNorm(p) { return String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
 // Plate search that ignores spaces and dashes, so "BB72833" and "BB 72833" find each other.
+// Part availability shown to the customer on the estimate. avail: in_stock | order | out | special; eta = days.
+function gpAvailText(av, eta) {
+  const lab = { in_stock: 'In stock', order: 'Available to order', out: 'Not in stock', special: 'Special order' }[av]; if (!lab) return '';
+  const d = Number(eta); if (av === 'in_stock') return lab;
+  return lab + (d > 0 ? ' · ready in about ' + d + ' day' + (d === 1 ? '' : 's') : ' · time to be confirmed');
+}
 function gpPlateHas(plate, q) { const n = _plateNorm(q); return !!n && _plateNorm(plate).includes(n); }
 // UAE keeps the space between the plate code and number; other countries store plates without spaces.
 function gpPlateStore(p) { const s = String(p || '').trim().toUpperCase(); return (typeof ctry === 'function' && ctry().code === 'AE') ? s.replace(/\s+/g, ' ') : s.replace(/\s+/g, ''); }
@@ -8601,6 +8607,7 @@ window.sendJobEstimate = async function(jobId) {
   // Override the lines/charges with the ESTIMATION items (seed/resync used the
   // actual parts; we replace them here so the estimate reflects the quote).
   inv.lines = estParts.map(p => ({
+    avail: p.avail || '', eta_days: p.eta_days ?? '',
     name: p.name.trim(), hsn: '', qty: Math.max(1, Number(p.qty || 1)),
     unit_price: Number(p.price || 0), disc_pct: 0, taxable: p.taxable !== false,
     concern_id: p.concern_id || '', concern_title: p.concern_title || ''
@@ -9579,6 +9586,7 @@ async function _apprBuildDoc(j, inv, token) {
     const gstAmt  = (l.taxable === false) ? 0 : _gpRound(taxable * _lineRate(l, taxPct) / 100);
     return {
       name: l.name || '', qty: Number(l.qty || 1),
+      ...(l.avail ? { avail_text: gpAvailText(l.avail, l.eta_days) } : {}),
       amount_excl_gst: exclGst,
       gst_amount: gstAmt,
       amount: exclGst + gstAmt,
@@ -9686,6 +9694,7 @@ window.shareEstimateLink = async function(jobId) {
     D.invoices.push(inv);
   }
   inv.lines = estParts.map(p => ({
+    avail: p.avail || '', eta_days: p.eta_days ?? '',
     name: p.name.trim(), hsn: '', qty: Math.max(1, Number(p.qty || 1)),
     unit_price: Number(p.price || 0), disc_pct: 0, approval: 'pending', taxable: p.taxable !== false
   }));
@@ -10280,7 +10289,7 @@ window.openJobForm = function(id) {
     parts:    (j.parts   || []).map(p => ({ name: p.name || '', hsn: p.hsn || '', qty: Number(p.qty || 1), unit_price: Number(p.unit_price || 0), disc_pct: Number(p.disc_pct || 0) })),
     charges:  (j.service_charges || []).map(c => ({ name: c.name || '', amount: Number(c.amount || 0) })),
     // Estimation-only lines — quote/planning, NEVER deducted from inventory.
-    est_parts:    (j.est_parts    || []).map(p => ({ name: p.name || '', qty: Number(p.qty || 1), price: Number(p.price || 0), source: p.source || 'manual', taxable: p.taxable !== false, concern_id: p.concern_id || '', concern_title: p.concern_title || '', part_no: p.part_no || '', vendor: p.vendor || '' })),
+    est_parts:    (j.est_parts    || []).map(p => ({ name: p.name || '', qty: Number(p.qty || 1), price: Number(p.price || 0), source: p.source || 'manual', taxable: p.taxable !== false, concern_id: p.concern_id || '', concern_title: p.concern_title || '', part_no: p.part_no || '', vendor: p.vendor || '', avail: p.avail || '', eta_days: p.eta_days ?? '' })),
     est_services: (j.est_services || []).map(s => ({ name: s.name || '', type: s.type || '', price: Number(s.price || 0), taxable: _svcTaxable(s.taxable) })),
     // Per-concern estimates — each concern is its own quote (items + assignees)
     // that can be sent for approval independently. The final invoice still
@@ -10907,7 +10916,7 @@ window._jobConfirmAddEstFromInventory = function() {
   for (const id of _pickEstInvSelected) {
     const item = priced.find(x => (x.id||x.name) === id);
     if (!item) continue;
-    _editingJob.est_parts.push({ name: item.name, qty: 1, price: Number(item.sell_price||0), source: 'inventory' });
+    _editingJob.est_parts.push({ name: item.name, qty: 1, price: Number(item.sell_price||0), source: 'inventory', avail: Number(item.qty || 0) > 0 ? 'in_stock' : '' });
   }
   const n = _pickEstInvSelected.size;
   _pickEstInvSelected = new Set();
@@ -11415,14 +11424,15 @@ function _drawEstRows() {
   const pWrap = document.getElementById('jf-estparts-rows');
   if (pWrap) {
     pWrap.innerHTML = _editingJob.est_parts.length
-      ? `<div style="overflow:auto"><table class="list-tbl" style="min-width:680px">
-          <thead><tr><th>Part</th><th style="width:80px">Qty</th><th style="width:110px">Price (₹)</th><th style="width:46px;text-align:center" title="Apply GST">Tax</th><th style="width:160px">Concern</th><th style="width:110px;text-align:right">Line</th><th style="width:32px"></th></tr></thead>
+      ? `<div style="overflow:auto"><table class="list-tbl" style="min-width:880px">
+          <thead><tr><th>Part</th><th style="width:80px">Qty</th><th style="width:110px">Price (₹)</th><th style="width:46px;text-align:center" title="Apply GST">Tax</th><th style="width:160px">Concern</th><th style="width:200px">Availability</th><th style="width:110px;text-align:right">Line</th><th style="width:32px"></th></tr></thead>
           <tbody>${_editingJob.est_parts.map((p,i) => { const dis = ro ? 'disabled' : ''; return `<tr>
             <td><input type="text" data-ep="${i}" data-f="name" value="${escapeHtml(p.name)}" ${dis} style="width:100%;padding:6px 8px;border-radius:6px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:13px" /></td>
             <td><input type="number" min="1" step="1" data-ep="${i}" data-f="qty" value="${escapeHtml(String(p.qty))}" ${dis} style="width:100%;padding:6px 8px;border-radius:6px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:13px" /></td>
             <td><input type="number" min="0" step="1" data-ep="${i}" data-f="price" value="${escapeHtml(String(p.price))}" ${dis} style="width:100%;padding:6px 8px;border-radius:6px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:13px" /></td>
             <td style="text-align:center"><input type="checkbox" data-ep="${i}" data-f="taxable" ${p.taxable !== false ? 'checked' : ''} ${dis} title="Apply GST to this part" style="width:16px;height:16px;cursor:pointer" /></td>
             <td><select data-ep="${i}" data-f="concern_id" ${dis} title="Which customer concern this part is for" style="width:100%;padding:6px 4px;border-radius:6px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:12px"><option value="" ${!p.concern_id ? 'selected' : ''}>Other findings</option>${(_editingJob.concerns||[]).filter(c=>(c.title||'').trim()).map(c => `<option value="${escapeHtml(c.id)}" ${p.concern_id === c.id ? 'selected' : ''}>${escapeHtml(c.title)}</option>`).join('')}</select></td>
+            <td><div style="display:flex;gap:4px"><select data-av="${i}" data-f="avail" ${dis} title="Is this part available?" style="flex:1;min-width:0;padding:6px 4px;border-radius:6px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:12px"><option value="">Not stated</option>${[['in_stock','In stock'],['order','Available to order'],['out','Not in stock'],['special','Special order']].map(o => `<option value="${o[0]}" ${p.avail === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select><input type="number" min="0" step="1" data-av="${i}" data-f="eta_days" value="${escapeHtml(String(p.eta_days ?? ''))}" ${dis} placeholder="days" title="Ready in how many days" style="width:60px;padding:6px 6px;border-radius:6px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:12px" /></div></td>
             <td style="text-align:right;font-family:'Courier New',monospace;font-size:12.5px">${(Number(p.qty||1)*Number(p.price||0)).toLocaleString('en-IN')}</td>
             <td>${ro ? '' : `<button type="button" class="mini-btn danger" onclick="_jobRemoveEstPart(${i})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" width="11" height="11"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>`}</td>
           </tr>`; }).join('')}</tbody></table></div>`
@@ -11432,6 +11442,7 @@ function _drawEstRows() {
       _editingJob.est_parts[i][f] = f === 'name' ? el.value : f === 'taxable' ? el.checked : (Number(el.value)||0);
       _updateEstTotal();
     }));
+    pWrap.querySelectorAll('[data-av]').forEach(el => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', ev => { const e = ev.target; _editingJob.est_parts[Number(e.dataset.av)][e.dataset.f] = e.dataset.f === 'eta_days' ? (e.value === '' ? '' : Math.max(0, Number(e.value) || 0)) : e.value; }));
     pWrap.querySelectorAll('select[data-ep]').forEach(sel => sel.addEventListener('change', ev => {
       const i = Number(ev.target.dataset.ep);
       const c = (_editingJob.concerns||[]).find(x => x.id === ev.target.value);
@@ -14170,6 +14181,16 @@ function _openPartReqDetail(reqId) {
            ${(it.customer_approval === 'Declined' || it.customer_approval === 'Approved') ? `<span style="font-size:10.5px;color:var(--faint)">changing the price sends it back to Pending</span>` : ''}
          </div>`
       : '';
+    // Availability + time: when the part can be had. Goes onto the estimate the customer sees.
+    const availTxt = it.avail ? gpAvailText(it.avail, it.eta_days) : '';
+    const availBox = (isApprover && it.status !== 'Cancelled')
+      ? `<div style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap">
+           <span style="font-size:11px;color:var(--faint)">Availability</span>
+           <select id="pr-av-${escapeHtml(it.id)}" style="padding:5px 6px;border-radius:6px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:12px"><option value="">Not stated</option>${[['in_stock','In stock'],['order','Available to order'],['out','Not in stock'],['special','Special order']].map(o => `<option value="${o[0]}" ${it.avail === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select>
+           <input type="number" min="0" step="1" value="${escapeHtml(String(it.eta_days ?? ''))}" id="pr-eta-${escapeHtml(it.id)}" placeholder="days" title="Ready in how many days" style="width:70px;padding:5px 8px;border-radius:6px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:12.5px" />
+           <button type="button" class="mini-btn good" onclick="_prSetAvail('${escapeHtml(reqId)}','${escapeHtml(it.id)}')">Save</button>
+         </div>`
+      : (availTxt ? `<div style="font-size:11.5px;color:var(--dim);margin-top:4px">🕒 <b style="color:var(--txt)">${escapeHtml(availTxt)}</b></div>` : '');
     const _ca = it.customer_approval;
     const _bg = _ca === 'Approved' ? 'rgba(52,178,123,.16)' : _ca === 'Declined' ? 'rgba(239,68,68,.15)' : 'var(--bg2)';
     const _bd = _ca === 'Approved' ? 'rgba(52,178,123,.6)' : _ca === 'Declined' ? 'rgba(239,68,68,.6)' : 'var(--brd)';
@@ -14183,6 +14204,7 @@ function _openPartReqDetail(reqId) {
           ${_prConcernBlock(r, it)}
           ${priceBlock}
           ${it.location ? `<div style="font-size:11.5px;color:var(--dim);margin-top:2px">📍 ${escapeHtml(it.location)}</div>` : ''}
+          ${availBox}
           ${estimateBox}
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${buttons}</div>
@@ -14225,6 +14247,25 @@ function _openPartReqDetail(reqId) {
     size: '1040px'
   });
 }
+window._prSetAvail = async function (reqId, itemId) {
+  if (!canApproveParts()) return showToast('Only the Parts department can set availability', 'bad');
+  const r = D.parts_requests.find(x => x.id === reqId); if (!r) return showToast('Request not found', 'bad');
+  r.items = _prRequestItems(r);
+  const it = r.items.find(x => x.id === itemId); if (!it) return showToast('Item not found', 'bad');
+  it.avail = document.getElementById('pr-av-' + itemId)?.value || '';
+  const eta = document.getElementById('pr-eta-' + itemId)?.value;
+  it.eta_days = (eta === '' || eta == null) ? '' : Math.max(0, Math.round(Number(eta) || 0));
+  r.updated_at = nowStr();
+  const writes = [wsSave('parts_requests', D.parts_requests)];
+  const job = r.job_id ? (D.jobs || []).find(x => x.id === r.job_id) : null;
+  let onEst = false;
+  if (job) { const ch = it.price != null && _prAutoAddToJobEstimate(r, it); if (ch) { writes.push(wsSave('jobs', D.jobs)); onEst = true; } }
+  await Promise.all(writes);
+  audit('part-availability-set', `${it.name} · ${gpAvailText(it.avail, it.eta_days) || 'cleared'}${r.plate ? ' · ' + r.plate : ''}`, { request_id: reqId, item_id: itemId });
+  showToast(onEst ? 'Saved. It is on the estimate: re-send the estimate so the customer sees it' : 'Availability saved', 'good');
+  await _refreshActivePartsView();
+  if (document.getElementById('gpSubModal')?.classList.contains('open') && document.querySelector('#gpSubModalBody [data-prid]')?.dataset?.prid === reqId) _openPartReqDetail(reqId);
+};
 window._openPartReqDetail = _openPartReqDetail;
 
 // Concern tag on each part in a request — which customer concern on the job card it is for. Editable by the parts
@@ -14346,6 +14387,8 @@ window._prMarkOrdered = async function(reqId, itemId) {
         <div class="f-grp"><label>Part number <span class="req">*</span></label><input id="po-pn" type="text" value="${escapeHtml(it.part_no || '')}" placeholder="e.g. 04465-0K240" autocomplete="off" /></div>
         <div class="f-grp"><label>Vendor <span class="req">*</span></label>${_vendorFieldHtml('po-vendor', it.vendor)}</div>
       </div>
+      <div class="f-row"><div class="f-grp"><label>Availability</label><select id="po-av"><option value="">Not stated</option><option value="in_stock">In stock</option><option value="order" selected>Available to order</option><option value="out">Not in stock</option><option value="special">Special order</option></select></div>
+        <div class="f-grp"><label>Ready in (days)</label><input id="po-eta" type="number" min="0" step="1" placeholder="e.g. 3" /></div></div>
       <div class="f-err" id="po-err"></div>`,
     footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Cancel</button>
       <button class="fbtn fbtn-save" onclick="_prConfirmOrdered('${escapeHtml(reqId)}','${escapeHtml(itemId)}')">Mark ordered</button>`
@@ -14363,6 +14406,7 @@ window._prConfirmOrdered = async function(reqId, itemId) {
   const vendor = _vendorFieldValue('po-vendor');
   if (!partNo) { if (err) err.textContent = 'Enter the part number.'; return; }
   if (!vendor) { if (err) err.textContent = 'Choose or type the vendor.'; return; }
+  { const r0 = D.parts_requests.find(x => x.id === reqId); if (r0) { r0.items = _prRequestItems(r0); const i0 = r0.items.find(x => x.id === itemId); if (i0) { i0.avail = document.getElementById('po-av')?.value || ''; i0.eta_days = document.getElementById('po-eta')?.value || ''; } } }
   await setPartStatus(reqId, 'Ordered', itemId, { cost_price: cost, price: mrp, vendor, part_no: partNo });
   closeSubModal();
 };
@@ -15006,9 +15050,10 @@ function _prAutoAddToJobEstimate(r, it) {
     if (it.part_no && existing.part_no !== it.part_no) { existing.part_no = it.part_no; ch = true; }
     if (it.vendor && existing.vendor !== it.vendor) { existing.vendor = it.vendor; ch = true; }
     if (existing.price !== Number(it.price)) { existing.price = Number(it.price); ch = true; }
+    if ((it.avail || '') !== (existing.avail || '') || String(it.eta_days ?? '') !== String(existing.eta_days ?? '')) { existing.avail = it.avail || ''; existing.eta_days = it.eta_days ?? ''; ch = true; }
     return ch;
   }
-  j.est_parts.push({ id: uid('est'), name, qty: Number(it.qty || 1), price: Number(it.price), source: 'approved-request', part_no: it.part_no || '', vendor: it.vendor || '', concern_id: it.concern_id || '', concern_title: it.concern_title || '' });
+  j.est_parts.push({ id: uid('est'), name, qty: Number(it.qty || 1), price: Number(it.price), source: 'approved-request', part_no: it.part_no || '', vendor: it.vendor || '', avail: it.avail || '', eta_days: it.eta_days ?? '', concern_id: it.concern_id || '', concern_title: it.concern_title || '' });
   return true;
 }
 
@@ -15085,7 +15130,8 @@ function _prRequestItems(r) {
       // (setPartStatus re-runs it on each status change), so the link vanished as soon as a part was ordered.
       concern_id: it.concern_id || '', concern_title: it.concern_title || '',
       vendor: it.vendor || '', from_stock: !!it.from_stock,
-      part_no: it.part_no || '', ordered_at: it.ordered_at || ''
+      part_no: it.part_no || '', ordered_at: it.ordered_at || '',
+      avail: it.avail || '', eta_days: it.eta_days == null ? '' : it.eta_days
     }));
   }
   if (r.part_name) {
@@ -15146,8 +15192,9 @@ function _prItemsCell(r) {
   if (!items.length) return '—';
   const first = items[0];
   const more = items.length - 1;
-  const tooltip = items.map(it => `${it.name} × ${it.qty}`).join(' · ');
-  return `${escapeHtml(first.name)} <span style="color:var(--faint);font-size:11.5px">× ${first.qty}</span>` +
+  const tooltip = items.map(it => `${it.name} × ${it.qty}${it.avail ? ' (' + gpAvailText(it.avail, it.eta_days) + ')' : ''}`).join(' · ');
+  const _av = first.avail ? `<div style="font-size:11px;color:var(--dim);margin-top:2px">🕒 ${escapeHtml(gpAvailText(first.avail, first.eta_days))}</div>` : '';
+  return `${escapeHtml(first.name)} <span style="color:var(--faint);font-size:11.5px">× ${first.qty}</span>` + _av +
     (more > 0
       ? ` <span title="${escapeHtml(tooltip)}" style="display:inline-block;margin-left:6px;padding:1px 7px;border-radius:100px;background:rgba(var(--tint-rgb),.16);color:var(--acc2);font-size:10.5px;font-weight:700">+${more} more</span>`
       : '');
@@ -21832,7 +21879,7 @@ async function renderWorkload(force = false) {
         rows.forEach(r => {
           const it = r.item, ex = _editingJob.est_parts.find(p => (p.name || '').toLowerCase() === (it.name || '').toLowerCase());
           if (ex) ex.qty = Math.max(1, Number(ex.qty || 1)) + r.qty;
-          else _editingJob.est_parts.push({ name: it.name, qty: r.qty, price: Number(it.sell_price || 0), source: 'inventory' });
+          else _editingJob.est_parts.push({ name: it.name, qty: r.qty, price: Number(it.sell_price || 0), source: 'inventory', avail: Number(it.qty || 0) > 0 ? 'in_stock' : '' });
         });
         close(false); if (typeof _drawEstRows === 'function') _drawEstRows();
         showToast(`${rows.length} estimate part${rows.length === 1 ? '' : 's'} added`, 'good');
@@ -23111,7 +23158,7 @@ async function renderWorkload(force = false) {
       let approval = 'pending';
       if (m && num(m.unit_price) === price && num(m.qty || 1) === qty && m.approval && m.approval !== 'dropped') approval = m.approval;   // untouched → keep the customer's earlier answer
       const itm = (D.inventory || []).find(x => K(x.name) === K(p.name)) || {};
-      return Object.assign({ name: p.name.trim(), hsn: itm.hsn || '', qty, unit_price: price, disc_pct: 0, taxable: p.taxable !== false, approval }, (itm.gst_pct != null && itm.gst_pct !== '') ? { tax_pct: Number(itm.gst_pct) } : {}, p.concern_id ? { concern_id: p.concern_id, concern_title: p.concern_title || '' } : {});
+      return Object.assign({ name: p.name.trim(), hsn: itm.hsn || '', qty, unit_price: price, disc_pct: 0, taxable: p.taxable !== false, approval, avail: p.avail || '', eta_days: p.eta_days ?? '' }, (itm.gst_pct != null && itm.gst_pct !== '') ? { tax_pct: Number(itm.gst_pct) } : {}, p.concern_id ? { concern_id: p.concern_id, concern_title: p.concern_title || '' } : {});
     });
     inv.charges = estLabour(j).map(s => {
       const price = num(s.price), m = take(prevC, s.name);
@@ -28773,6 +28820,8 @@ All mechanics|सभी मैकेनिक|सर्व मेकॅनिक
         bodyHtml: `<div style="font-size:13px;color:var(--dim);margin-bottom:12px">Price: <b style="color:var(--txt)">${esc(_cur().trim())} ${esc(n)}</b> × ${esc(it.qty || 1)}</div>
           <div class="f-grp"><label>Part number <span class="req">*</span></label><input id="es-pn" type="text" value="${esc(it.part_no || '')}" placeholder="e.g. 04465-0K240" autocomplete="off" autofocus /></div>
           <div class="f-grp"><label>Vendor <span class="req">*</span></label>${_vendorFieldHtml('es-vendor', it.vendor)}</div>
+          <div class="f-row"><div class="f-grp"><label>Availability</label><select id="es-av"><option value="">Not stated</option><option value="in_stock">In stock</option><option value="order" >Available to order</option><option value="out">Not in stock</option><option value="special">Special order</option></select></div>
+        <div class="f-grp"><label>Ready in (days)</label><input id="es-eta" type="number" min="0" step="1" placeholder="e.g. 3" /></div></div>
           <div class="f-err" id="es-err"></div>`,
         footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="_openPartReqDetail('${esc(reqId)}')">Back</button>
           <button class="fbtn fbtn-save" onclick="_prSetPriceGo('${esc(reqId)}','${esc(itemId)}',${n})">Add to estimate</button>`
@@ -28786,7 +28835,7 @@ All mechanics|सभी मैकेनिक|सर्व मेकॅनिक
       const r = D.parts_requests.find(x => x.id === reqId); if (!r) return;
       r.items = _prRequestItems(r);
       const it = r.items.find(x => x.id === itemId); if (!it) return;
-      it.part_no = pn; it.vendor = vendor;
+      it.part_no = pn; it.vendor = vendor; it.avail = document.getElementById('es-av')?.value || ''; it.eta_days = document.getElementById('es-eta')?.value || '';
       const tmp = document.createElement('input'); tmp.id = 'pr-est-' + itemId; tmp.value = String(n); tmp.style.display = 'none'; document.body.appendChild(tmp);
       try { await _core(reqId, itemId); } finally { tmp.remove(); }
     };
@@ -29282,6 +29331,89 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
   const _go = window.gpSettingsOpen; if (typeof _go === 'function') window.gpSettingsOpen = function () { const r = _go.apply(this, arguments); setTimeout(ui, 0); return r; };
   const _sw = window.switchTab; if (typeof _sw === 'function') window.switchTab = function () { const r = _sw.apply(this, arguments); setTimeout(ui, 80); return r; };
   window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+})();
+</script>
+<script>
+// Part availability on the estimate: printed estimate shows it; received parts flip to "In stock"
+(function () {
+  const esc = s => escapeHtml(String(s == null ? '' : s));
+  const _rh = window._invoiceHTMLFromRecord;
+  if (typeof _rh === 'function') window._invoiceHTMLFromRecord = _invoiceHTMLFromRecord = function (inv, opts) {
+    let html = _rh.call(this, inv, opts);
+    try {
+      if (inv && inv.is_estimate) (inv.lines || []).forEach(l => {
+        const t = l.avail ? gpAvailText(l.avail, l.eta_days) : ''; if (!t) return;
+        const tag = '<b>' + esc(l.name);
+        const at = html.indexOf(tag + '</b>'); if (at < 0) return;
+        const end = at + tag.length + 4;
+        html = html.slice(0, end) + '<div style="font-size:10.5px;font-weight:600;color:#a15c00;margin-top:2px">Availability: ' + esc(t) + '</div>' + html.slice(end);
+      });
+    } catch (e) { console.warn('[avail print]', e); }
+    return html;
+  };
+  // ── Part number matches a part already in inventory → offer to use it ──
+  const pnKey = x => String(x == null ? '' : x).trim().toLowerCase().replace(/[\s\-_.\/]+/g, '');
+  const itemOf = (reqId, itemId) => { const r = (D.parts_requests || []).find(x => x.id === reqId); return r && (typeof _prRequestItems === 'function' ? _prRequestItems(r) : []).find(x => x.id === itemId); };
+  const freeOf = (inv, exceptJob) => Number(inv.qty || 0) - (typeof _reservedQtyFor === 'function' ? _reservedQtyFor(inv.name, exceptJob) : 0);
+  function invMatches(pn) { const k = pnKey(pn); return k.length < 3 ? [] : (D.inventory || []).filter(x => pnKey(x.part_no || x.partNo || x.sku) === k).sort((a, b) => Number(b.qty || 0) - Number(a.qty || 0)); }
+  function attachInvMatch(pnId, reqId, itemId) {
+    const pn = document.getElementById(pnId); if (!pn || document.getElementById('gp13-inv-' + pnId)) return;
+    const row = pn.closest('.f-row') || pn.closest('.f-grp') || pn.parentElement;
+    row.insertAdjacentHTML('afterend', '<div id="gp13-inv-' + pnId + '" style="display:none;margin-top:10px;padding:12px 14px;border:1px solid rgba(52,178,123,.6);background:rgba(52,178,123,.13);border-radius:10px"></div>');
+    const box = document.getElementById('gp13-inv-' + pnId), r = (D.parts_requests || []).find(x => x.id === reqId);
+    const draw = () => {
+      const m = invMatches(pn.value)[0];
+      if (!m) { box.style.display = 'none'; box.innerHTML = ''; return; }
+      const free = freeOf(m, r && r.job_id), loc = m.location ? ' · ' + esc(m.location) : '';
+      box.style.display = '';
+      box.innerHTML = '<div style="font-weight:700;margin-bottom:3px">✓ Item already in inventory</div><div style="font-size:12.5px;color:var(--dim);margin-bottom:9px">' + esc(m.name) + ' · part no ' + esc(m.part_no || '') + ' · <b style="color:var(--txt)">' + Number(m.qty || 0) + ' in stock</b> (' + free + ' free)' + loc + '</div><button type="button" class="mini-btn good" onclick="gp13UseInventory(\'' + esc(reqId) + '\',\'' + esc(itemId) + '\',\'' + esc(m.id) + '\')">Use this part</button> <span style="font-size:11.5px;color:var(--faint)">reserves it for this job and marks the request as in inventory</span>';
+    };
+    pn.addEventListener('input', draw); draw();
+  }
+  window.gp13UseInventory = async function (reqId, itemId, invId) {
+    if (!canApproveParts()) return showToast('Only the Parts department can do this', 'bad');
+    const r = (D.parts_requests || []).find(x => x.id === reqId); if (!r) return showToast('Request not found', 'bad');
+    r.items = _prRequestItems(r);
+    const it = r.items.find(x => x.id === itemId); if (!it || !['Pending', 'Ordered'].includes(it.status)) return showToast('This item has already been handled', 'bad');
+    const inv = (D.inventory || []).find(x => x.id === invId); if (!inv) return showToast('That inventory item is gone', 'bad');
+    const asked = Math.max(1, Number(it.qty || 1)), free = freeOf(inv, r.job_id);
+    if (free < asked && !(await customConfirm('Only ' + Math.max(0, free) + ' free in stock (the rest is reserved for other jobs) but ' + asked + ' needed. Use it anyway?', { title: 'Not enough free stock', okLabel: 'Use anyway', danger: false }))) return;
+    it.name = inv.name || it.name; it.part_no = inv.part_no || it.part_no;
+    if (inv.supplier || inv.vendor) it.vendor = inv.supplier || inv.vendor;
+    if ((it.price == null || it.price === '') && Number(inv.sell_price || 0) > 0) it.price = Number(inv.sell_price);
+    it.status = 'Received'; it.stocked = false; it.from_stock = true; it.avail = 'in_stock'; it.eta_days = '';
+    if (inv.location) it.location = inv.location;
+    r.status = _prRollupStatus(r); r.updated_at = nowStr(); r.updated_by = (currentWorker && currentWorker.name) || '';
+    if (r.status === 'Received') r.stocked = true;
+    const writes = [wsSave('parts_requests', D.parts_requests)];
+    let onEst = false;
+    try { if (it.price != null && _prAutoAddToJobEstimate(r, it)) { writes.push(wsSave('jobs', D.jobs)); onEst = true; } } catch (e) { console.warn(e); }
+    await Promise.all(writes);
+    try { audit('part-in-stock', it.name + ' ×' + asked + ' · used from inventory by part number', { request_id: reqId, item_id: itemId }); } catch (_) {}
+    try { if (r.requested_by_id !== (currentWorker && currentWorker.id) && (r.requested_by_id || r.requested_by)) notify({ kind: 'parts-arrived', message: it.name + ' ×' + asked + ' is in the inventory' + (r.plate ? ' — for ' + r.plate : ''), target: r.requested_by_id ? { worker_id: r.requested_by_id } : { worker_name: r.requested_by }, job_id: r.job_id || '' }); } catch (_) {}
+    try { closeSubModal(); } catch (_) {}
+    showToast(onEst ? 'Using inventory part: reserved on the estimate, marked as in inventory' : 'Marked as in inventory. Add a price so it goes on the estimate', 'good');
+    try { await _refreshActivePartsView(); } catch (_) {}
+    try { _openPartReqDetail(reqId); } catch (_) {}
+  };
+  ['_prMarkOrdered:po-pn', '_prSetPrice:es-pn'].forEach(spec => {
+    const [fn, pnId] = spec.split(':'), orig = window[fn]; if (typeof orig !== 'function') return;
+    window[fn] = async function (reqId, itemId) { const out = await orig.apply(this, arguments); setTimeout(() => { try { attachInvMatch(pnId, reqId, itemId); } catch (e) { console.warn('[inv match]', e); } }, 120); return out; };
+  });
+
+  const _sps = window.setPartStatus;
+  if (typeof _sps === 'function') window.setPartStatus = async function (reqId, status, itemId) {
+    const r = await _sps.apply(this, arguments);
+    try {
+      if (status === 'Received') {
+        const rq = (D.parts_requests || []).find(x => x.id === reqId), j = rq && rq.job_id && (D.jobs || []).find(x => x.id === rq.job_id);
+        if (j) { const its = (typeof _prRequestItems === 'function' ? _prRequestItems(rq) : []).filter(i => !itemId || i.id === itemId); let ch = false;
+          its.forEach(it => (j.est_parts || []).forEach(p => { if (p.name && p.name.trim().toLowerCase() === (it.name || '').trim().toLowerCase() && p.avail !== 'in_stock') { p.avail = 'in_stock'; p.eta_days = ''; ch = true; } }));
+          if (ch) await wsSave('jobs', D.jobs); }
+      }
+    } catch (e) { console.warn('[avail received]', e); }
+    return r;
+  };
 })();
 </script>
 <script src="../gp-plate.js"></script>
