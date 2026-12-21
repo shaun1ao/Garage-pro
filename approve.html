@@ -143,12 +143,13 @@ function brandHead(){
   </div>`;
 }
 
-function itemHTML(kind, i, name, meta, exclGst, gstAmt, amount, state){
+function itemHTML(kind, i, name, meta, exclGst, gstAmt, amount, state, avail){
   state = state || 'pending';
   // Only items the workshop explicitly dropped from the quote disappear —
   // rejected items stay visible and revisable (see the 'rejected' case below).
   if (state === 'dropped') return '';
   const key = kind + ':' + i;
+  const availLine = avail ? `<div class="item-meta" style="color:#b45309;font-weight:600">Availability: ${esc(avail)}</div>` : '';
   const gstLine = gstAmt > 0
     ? `<div class="item-meta">${meta ? esc(meta) + ' · ' : ''}${fmt(exclGst)} + ${TAX} ${fmt(gstAmt)}</div>`
     : (meta ? `<div class="item-meta">${esc(meta)}</div>` : '');
@@ -156,7 +157,7 @@ function itemHTML(kind, i, name, meta, exclGst, gstAmt, amount, state){
   if (state === 'approved'){
     return `<div class="item locked" id="it-${esc(key)}">
       <div class="item-top">
-        <div><div class="item-name">${esc(name)}</div>${gstLine}</div>
+        <div><div class="item-name">${esc(name)}</div>${gstLine}${availLine}</div>
         <div class="amt">${fmt(amount)}</div>
       </div>
       <div class="locked-tag">✓ Already approved</div>
@@ -172,7 +173,7 @@ function itemHTML(kind, i, name, meta, exclGst, gstAmt, amount, state){
     : '';
   return `<div class="item ${st}" id="it-${esc(key)}">
     <div class="item-top">
-      <div><div class="item-name">${esc(name)}</div>${gstLine}${changedMindNote}</div>
+      <div><div class="item-name">${esc(name)}</div>${gstLine}${availLine}${changedMindNote}</div>
       <div class="amt">${fmt(amount)}</div>
     </div>
     <div class="btns">
@@ -282,7 +283,7 @@ function render(){
     </div>
 
     <div id="items">
-      ${_apprOrder(lines).map(i => { const l = lines[i]; return itemHTML('line', i, l.name + (l.qty>1?' × '+l.qty:''), l.concern_title || 'Part', l.amount_excl_gst ?? l.amount, l.gst_amount || 0, l.amount, l.state); }).join('')}
+      ${_apprOrder(lines).map(i => { const l = lines[i]; return itemHTML('line', i, l.name + (l.qty>1?' × '+l.qty:''), l.concern_title || 'Part', l.amount_excl_gst ?? l.amount, l.gst_amount || 0, l.amount, l.state, l.avail_text); }).join('')}
       ${_apprOrder(charges).map(i => { const c = charges[i]; return itemHTML('charge', i, c.name, c.concern_title || 'Service / labour', c.amount_excl_gst ?? c.amount, c.gst_amount || 0, c.amount, c.state); }).join('')}
     </div>
 
@@ -331,7 +332,7 @@ window.viewQuote = function(){
   // Dropped items are no longer part of the quote — leave them off the printout.
   const inScope = x => (x.state || 'pending') !== 'dropped';
   const rows = []
-    .concat((DATA.lines||[]).filter(inScope).map(l => ({ name: l.name + (l.qty>1 ? ' × '+l.qty : ''), kind:'Part', exclGst: l.amount_excl_gst ?? l.amount, gst: l.gst_amount || 0, amount:l.amount })))
+    .concat((DATA.lines||[]).filter(inScope).map(l => ({ name: l.name + (l.qty>1 ? ' × '+l.qty : '') + (l.avail_text ? ' (' + l.avail_text + ')' : ''), kind:'Part', exclGst: l.amount_excl_gst ?? l.amount, gst: l.gst_amount || 0, amount:l.amount })))
     .concat((DATA.charges||[]).filter(inScope).map(c => ({ name: c.name, kind:'Service / labour', exclGst: c.amount_excl_gst ?? c.amount, gst: c.gst_amount || 0, amount:c.amount })));
   const today = new Date().toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' });
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Estimate ${esc(DATA.invoice_no || '')} · ${esc(DATA.workshop_name || '')}</title>
