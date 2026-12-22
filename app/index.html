@@ -17460,7 +17460,7 @@ async function renderInvoices(force = false) {
         : `<span style="font-size:9.5px;font-weight:800;letter-spacing:.05em;padding:2px 7px;border-radius:100px;background:rgba(var(--tint-rgb),.14);color:var(--teal);margin-left:6px;vertical-align:middle">FINAL</span>`;
       return `<tr>
         <td class="k">${escapeHtml(inv.number || '—')}${typeBadge}</td>
-        <td style="white-space:nowrap;font-size:12.5px;color:var(--faint)">${escapeHtml((inv.issue_date || (inv.created_at || '').slice(0, 10)))}</td>
+        <td style="white-space:nowrap;font-size:12.5px;color:var(--faint)">${escapeHtml((inv.issue_date || (inv.created_at || '').slice(0, 10)))}${typeof gpDueBadge === 'function' ? gpDueBadge(inv) : ''}</td>
         <td>${escapeHtml(inv.customer?.name || '—')}</td>
         <td>${inv.vehicle?.plate ? `<span class="plate">${escapeHtml(inv.vehicle.plate)}</span>` : '—'}</td>
         <td class="k" style="white-space:nowrap">${escapeHtml(cur)} ${total.toLocaleString('en-IN')}${!inv.is_estimate ? (inv.payment_status === 'Paid' ? ' <span style="font-size:9px;font-weight:800;color:var(--teal)">● PAID</span>' : inv.payment_status === 'Partial' ? ' <span style="font-size:9px;font-weight:800;color:var(--acc2)">● PARTIAL</span>' : ' <span style="font-size:9px;font-weight:800;color:var(--red)">● DUE</span>') : ''}</td>
@@ -21090,7 +21090,7 @@ async function renderWorkload(force = false) {
   const esc = s => escapeHtml(String(s == null ? '' : s));
   const tzNow = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
   const defaults = () => ({
-    enabled: false, slug: '', welcome: '', brandColor: '', services: [], slotMins: 30, capacity: 2, minNoticeH: 2, maxDays: 30, autoAccept: false, selfService: false, cutoffH: 24,
+    enabled: false, slug: '', welcome: '', brandColor: '', services: [], slotMins: 30, capacity: 2, minNoticeH: 2, maxDays: 30, autoAccept: false, selfService: false, cutoffH: 24, lastBeforeClose: 60,
     hours: { mon:{open:true,from:'09:00',to:'18:00'}, tue:{open:true,from:'09:00',to:'18:00'}, wed:{open:true,from:'09:00',to:'18:00'},
              thu:{open:true,from:'09:00',to:'18:00'}, fri:{open:true,from:'09:00',to:'18:00'}, sat:{open:true,from:'09:00',to:'18:00'}, sun:{open:false,from:'09:00',to:'13:00'} },
     breaks: [{ from: '13:00', to: '14:00' }], blocks: [], tz: tzNow()
@@ -21153,7 +21153,7 @@ async function renderWorkload(force = false) {
         uid: wsUid(), enabled: !!c.enabled, slug: c.slug, name: s.workshop_name || userProfile?.workshop_name || '',
         city: s.city || '', country: ctry().code, address: (s.address || '').split('\n')[0].slice(0, 120), phone: s.phone || '', welcome: (c.welcome || '').slice(0, 300),
         services: (c.services || []).slice(0, 40), hours: c.hours, breaks: c.breaks || [], blocks: (c.blocks || []).filter(b => b.date >= today).slice(0, 120).concat(typeof window.gpHolidayBlocks === 'function' ? window.gpHolidayBlocks() : []), closures: typeof window.gpClosures === 'function' ? window.gpClosures() : [],
-        loaner: !!(c.enabled && (s.loaners || {}).enabled && (s.loaners || {}).offer_online), self_service: !!(c.enabled && c.selfService), cutoff_h: +c.cutoffH >= 0 ? +c.cutoffH : 24, slotMins: +c.slotMins || 30, lastSlot: /^\d{2}:\d{2}$/.test(c.lastSlot || '') ? c.lastSlot : '', capacity: +c.capacity || 1, minNoticeH: +c.minNoticeH >= 0 ? +c.minNoticeH : 2, maxDays: +c.maxDays || 30,
+        loaner: !!(c.enabled && (s.loaners || {}).enabled && (s.loaners || {}).offer_online), self_service: !!(c.enabled && c.selfService), cutoff_h: +c.cutoffH >= 0 ? +c.cutoffH : 24, slotMins: +c.slotMins || 30, lastSlot: /^\d{2}:\d{2}$/.test(c.lastSlot || '') ? c.lastSlot : '', lastBeforeClose: +c.lastBeforeClose >= 0 ? +c.lastBeforeClose : 60, capacity: +c.capacity || 1, minNoticeH: +c.minNoticeH >= 0 ? +c.minNoticeH : 2, maxDays: +c.maxDays || 30,
         tz: c.tz || tzNow(), busy: busyMap(c), brand: await window.obBrand(), vehicles: compactVehicleDB(), updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       };
       await fbDb.collection('public_booking').doc(c.slug).set(doc);
@@ -21197,6 +21197,7 @@ async function renderWorkload(force = false) {
         </div><div id="ob-slug-msg" style="font-size:12px;margin-top:4px;color:var(--faint)">${c.slug ? '🔒 This link is permanent — put it on your website, Google profile or business cards and it won\'t change. If you ever rename it, the old link keeps working.' : 'Letters, numbers and dashes only (3–48 characters). Once saved, this link is permanent.'}</div></div></div>
       ${c.slug ? `<details style="margin:2px 0 12px"><summary style="cursor:pointer;font-weight:700">Put booking on your own website</summary>
         <div style="color:var(--faint);font-size:12.5px;margin:8px 0">Paste one of these into your site. They always point at your permanent link, so you never need to update them.</div>
+        ${window.gpEmbedPanel ? window.gpEmbedPanel(url, c) : ''}
         ${[['Button / link', `<a href="${url}" target="_blank" rel="noopener" style="display:inline-block;padding:12px 22px;background:#ff7a18;color:#170f05;font-weight:700;border-radius:10px;text-decoration:none">Book a service</a>`],
            ['Embedded booking form (iframe)', `<iframe src="${url}?embed=1" title="Book a service" style="width:100%;border:0;min-height:820px" loading="lazy"></iframe>`],
            ['Embedded, auto-resizing + your colours', `<iframe id="gp-book" src="${url}?embed=1&theme=light&accent=%23ff7a18" title="Book a service" style="width:100%;border:0;min-height:600px" loading="lazy"></iframe>\n<script>addEventListener('message',function(e){if(e.data&&e.data.type==='gp-book-height'){document.getElementById('gp-book').style.height=e.data.height+'px'}})<\/script>`]]
@@ -21226,7 +21227,8 @@ async function renderWorkload(force = false) {
         <div class="f-grp"><label>Minimum notice (hours)</label><input type="number" id="ob-notice" min="0" max="168" value="${+c.minNoticeH >= 0 ? +c.minNoticeH : 2}"></div>
       </div>
       <div class="f-row r3">
-        <div class="f-grp"><label>Last appointment starts at</label><input type="time" id="ob-last" value="${esc(c.lastSlot || '')}"><div style="font-size:11.5px;color:var(--faint);margin-top:4px">No online slot after this time. Leave empty to offer slots until closing.</div></div>
+        <div class="f-grp"><label>Last appointment starts at</label><input type="time" id="ob-last" value="${esc(c.lastSlot || '')}"><div style="font-size:11.5px;color:var(--faint);margin-top:4px">No online slot after this time. Leave empty to use only the rule on the right.</div></div>
+        <div class="f-grp"><label>Last drop-off before closing (minutes)</label><input type="number" id="ob-lastb" min="0" max="480" value="${+c.lastBeforeClose >= 0 ? +c.lastBeforeClose : 60}"><div style="font-size:11.5px;color:var(--faint);margin-top:4px">Nobody can book a time within this many minutes of closing each day. Default 60.</div></div>
       </div>
       <div class="f-row r3">
         <div class="f-grp"><label>How far ahead (days)</label><input type="number" id="ob-days" min="1" max="90" value="${+c.maxDays || 30}"></div>
@@ -21290,7 +21292,7 @@ async function renderWorkload(force = false) {
     const next = Object.assign({}, prev, {
       enabled, slug, welcome: v('ob-welcome').trim(), tz: prev.tz || tzNow(), brandColor: document.getElementById('ob-brand-default').checked ? '' : v('ob-brand'),
       services: v('ob-services').split('\n').map(x => x.trim()).filter(Boolean).slice(0, 40), hours, breaks: bf ? [{ from: bf, to: bt }] : [],
-      lastSlot: /^\d{2}:\d{2}$/.test(v('ob-last')) ? v('ob-last') : '', slotMins: +v('ob-slot') || 30, capacity: Math.max(1, +v('ob-cap') || 1), minNoticeH: Math.max(0, +v('ob-notice') || 0),
+      lastSlot: /^\d{2}:\d{2}$/.test(v('ob-last')) ? v('ob-last') : '', lastBeforeClose: Math.min(480, Math.max(0, v('ob-lastb') === '' ? 60 : +v('ob-lastb'))), slotMins: +v('ob-slot') || 30, capacity: Math.max(1, +v('ob-cap') || 1), minNoticeH: Math.max(0, +v('ob-notice') || 0),
       maxDays: Math.min(90, Math.max(1, +v('ob-days') || 30)), autoAccept: document.getElementById('ob-auto').checked, selfService: document.getElementById('ob-enabled').checked && document.getElementById('ob-self').checked, cutoffH: Math.min(168, Math.max(0, +(document.getElementById('ob-cutoff').value) >= 0 ? +document.getElementById('ob-cutoff').value : 24)), blocks: blocksDraft || []
     });
     msg.style.color = 'var(--faint)'; msg.textContent = 'Saving…';
@@ -29398,8 +29400,8 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
 <script>
 // Settings → Extra features: live ON/OFF labels, ONE Save button at the bottom, and a floating "unsaved changes" bar.
 (function () {
-  const SAVERS = ['extrasSave', 'moreSave', 'gp3Save', 'gp12Save', 'bdSave'];            // the Extra-features cards' own Save buttons (bdSave re-renders, so it runs last)
-  const CARDS = '#extrasCardHost,#moreCardHost,#bdCardHost,#gp3CardHost,#gp12CardHost';       // (the Parts Exchange switch saves instantly, so it isn't tracked)
+  const SAVERS = ['extrasSave', 'moreSave', 'gp3Save', 'gp12Save', 'gp15Save', 'bdSave'];            // the Extra-features cards' own Save buttons (bdSave re-renders, so it runs last)
+  const CARDS = '#extrasCardHost,#moreCardHost,#bdCardHost,#gp3CardHost,#gp12CardHost,#gp15CardHost';       // (the Parts Exchange switch saves instantly, so it isn't tracked)
   const st = document.createElement('style');
   st.textContent = SAVERS.map(f => `#settingsBody button[onclick="${f}()"]`).join(',') + `{display:none!important}
     #gpXFoot{order:99;display:none;margin-top:6px;padding:4px 0 24px}
@@ -29638,6 +29640,252 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
     return _es.apply(this, arguments);
   };
   window.__gp14 = { limitOf, estTotal, isOver, thumbOf };
+})();
+</script>
+<script>
+// ═════════════════════════════════════════════════════════════════════════════
+//  Workshop customisation: message wording · document terms & payment terms · checklists per service ·
+//  required fields · re-send tracking link · appointment hours check · website booking widget builder
+// ═════════════════════════════════════════════════════════════════════════════
+(function () {
+  const S = () => (D.settings || (D.settings = {}));
+  const g = id => document.getElementById(id);
+  const esc = s => escapeHtml(String(s == null ? '' : s));
+  const jobOf = id => (D.jobs || []).find(x => x.id === id);
+  const toMin = t => { const p = String(t || '0:0').split(':').map(Number); return p[0] * 60 + (p[1] || 0); };
+  const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+
+  // ───────── 1 · Message wording (WhatsApp) ─────────
+  const WA = [
+    ['wa.estimate', 'Estimate ready (with approval link)'], ['wa.approved', 'Customer approved the estimate'], ['wa.workStarted', 'Work started'],
+    ['wa.qcStarted', 'Repair done — final checks'], ['wa.workComplete', 'Work complete'], ['wa.ready', 'Ready for pickup'],
+    ['wa.invoice', 'Invoice'], ['wa.thanks', 'Thank-you'], ['wa.trackLink', 'Tracking link']
+  ];
+  try { GP.addLang('en', { 'wa.trackLink': 'Hi {name}, you can follow the progress of {plate} at {ws} live here: {link}' }); } catch (_) {}
+  const _t = GP.t;
+  GP.t = function (key, lang, vars) {
+    const o = (S().msg_tpl || {})[key];
+    if (o) return String(o).replace(/\{(\w+)\}/g, (m, n) => (vars && vars[n] != null ? vars[n] : ''));
+    return _t.apply(this, arguments);
+  };
+  const anyVars = new Proxy({}, { get: (_, n) => '{' + String(n) + '}' });
+  const defaultText = key => { try { return _t.call(GP, key, 'en', anyVars); } catch (_) { return ''; } };
+
+  // ───────── 2 · Document terms, footer, payment terms ─────────
+  const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const dmy = iso => { try { return new Date(iso + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); } catch (_) { return iso; } };
+  function termsDays(inv) {
+    if (inv && Number(inv.terms_days) > 0) return Number(inv.terms_days);
+    const nm = ((inv && inv.customer && inv.customer.name) || '').toLowerCase();
+    const c = nm ? (D.customers || []).find(x => (x.name || '').toLowerCase() === nm) : null;
+    if (c && c.fleet && c.fleet.on && Number(c.fleet.terms_days) > 0) return Number(c.fleet.terms_days);
+    return Math.max(0, Number(S().payment_terms_days) || 0);
+  }
+  function dueOf(inv) {
+    if (!inv || inv.is_estimate || inv.payment_status === 'Paid') return '';
+    if (inv.due_date) return inv.due_date;
+    const n = termsDays(inv); if (!n) return '';
+    const iss = inv.issue_date || (inv.created_at || '').slice(0, 10); return iss ? addDays(iss, n) : '';
+  }
+  window.gpDueBadge = function (inv) {
+    const d = dueOf(inv); if (!d) return '';
+    const over = d < new Date().toISOString().slice(0, 10);
+    return `<div style="font-size:10.5px;font-weight:${over ? 800 : 600};color:${over ? '#ef4444' : 'var(--faint)'}">${over ? 'OVERDUE · ' : 'due '}${esc(dmy(d))}</div>`;
+  };
+  function docBlock(inv) {
+    const s = S(), est = !!inv.is_estimate, terms = (est ? s.estimate_terms : s.invoice_terms) || '', foot = s.doc_footer || '', due = dueOf(inv), n = termsDays(inv);
+    if (!terms && !foot && !due) return '';
+    const nl = x => esc(x).replace(/\n/g, '<br>');
+    return `<div style="margin:14px 0 10px;font:11.5px/1.5 Arial,sans-serif;color:#333;page-break-inside:avoid">
+      ${due ? `<div style="margin-bottom:6px"><b>Payment terms:</b> ${n ? 'Net ' + n + ' days' : ''} &nbsp;·&nbsp; <b>Due by:</b> ${esc(dmy(due))}</div>` : ''}
+      ${terms ? `<div><b>Terms &amp; conditions</b><br>${nl(terms)}</div>` : ''}
+      ${foot ? `<div style="margin-top:8px;text-align:center;color:#555">${nl(foot)}</div>` : ''}</div>`;
+  }
+  const _ih = window._invoiceHTMLFromRecord;
+  if (typeof _ih === 'function') window._invoiceHTMLFromRecord = _invoiceHTMLFromRecord = function (inv) {
+    let html = _ih.apply(this, arguments);
+    try {
+      const blk = docBlock(inv || {});
+      if (blk) { const mark = ['<div class="certify">', '<div class="signatures"', '<div class="no-print"'].find(m => html.includes(m)); if (mark) html = html.replace(mark, () => blk + mark); }
+    } catch (e) { console.warn('[doc terms]', e); }
+    return html;
+  };
+
+  // ───────── 3 · Checklist per service type ─────────
+  const _oj = window.openJobForm;
+  if (typeof _oj === 'function') window.openJobForm = function (id) {
+    const r = _oj.apply(this, arguments);
+    Promise.resolve(r).then(() => setTimeout(() => { try { applyTpl(id); drawTrk(id); } catch (e) { console.warn('[gp15 job form]', e); } }, 250));
+    return r;
+  };
+  function applyTpl(id) {
+    const j = jobOf(id); if (!j || !id || typeof _editingJob === 'undefined' || !_editingJob || _editingJob.id !== id) return;
+    if (j.dvi && Array.isArray(j.dvi.items) && j.dvi.items.length) return;                       // already inspected / saved
+    const t = (S().dvi_tpl || []).find(x => (x.svc || '').trim().toLowerCase() === (j.type || '').trim().toLowerCase()); if (!t || !(t.items || []).length) return;
+    _editingJob.dvi = t.items.map(n => ({ id: uid('dvi'), category: t.svc, component: n, condition: '', notes: '', photo_ids: [] }));
+    if (typeof _drawDviRows === 'function') _drawDviRows();
+  }
+
+  // ───────── 4 · Required details before a job moves on ─────────
+  const GATE = ['Awaiting QC', 'QC Passed', 'Client Informed', 'Ready for Pickup', 'Ready for Delivery', 'Delivered'];
+  const _mjs = window.markJobStatus;
+  if (typeof _mjs === 'function') window.markJobStatus = async function (jobId, newStatus) {
+    try {
+      const req = S().required || {};
+      if (GATE.includes(newStatus) && Object.keys(req).some(k => req[k])) {
+        const j = jobOf(jobId);
+        if (j) {
+          const miss = [];
+          if (req.odometer && !(Number(j.odometer_in) > 0)) miss.push('odometer reading');
+          if (req.mechanic && !(j.mechanic || (j.mechanics || []).length)) miss.push('a mechanic assigned');
+          if (req.inspection && !((j.dvi && j.dvi.items) || []).some(i => i.condition)) miss.push('vehicle inspection (at least one item marked)');
+          if (req.photos) { let n = 1; try { n = (await wsCol('job_photos').where('job_id', '==', jobId).get()).size; } catch (_) {} if (!n) miss.push('at least one photo'); }
+          if (miss.length) {
+            const msg = `Before "${j.plate || 'this job'}" moves to ${newStatus}, it still needs: ${miss.join(' · ')}.`;
+            if (isAdminRole()) { if (!(await customConfirm(msg + ' As owner or manager you can continue anyway.', { title: 'Required details missing', okLabel: 'Continue anyway' }))) return; }
+            else { await customAlert(msg, { title: 'Required details missing' }); return; }
+          }
+        }
+      }
+    } catch (e) { console.warn('[required fields]', e); }
+    return _mjs.apply(this, arguments);
+  };
+
+  // ───────── 5 · Re-send the tracking link from the job card ─────────
+  function ctx(id) {
+    const j = jobOf(id); if (!j) return null;
+    const b = (D.bookings || []).find(x => x.id === j.booking_id) || {};
+    const cust = (D.customers || []).find(c => (c.name || '').toLowerCase() === (j.cust_name || b.cust_name || '').toLowerCase()) || {};
+    return { j, b, link: _wsTrackLink(j.plate || '', b.booking_no || ''), phone: _bookingPhone(j.booking_id) || j.cust_phone || b.cust_phone || cust.phone || '',
+      email: b.cust_email || cust.email || '', first: (j.cust_name || b.cust_name || 'there').split(' ')[0], lang: (typeof _custLang === 'function' ? _custLang(j.cust_name, b.lang) : 'en') };
+  }
+  function drawTrk(id) {
+    const c = ctx(id), body = g('gpModalBody'); if (!c || !body || !c.link) return; const old = g('gp15-trk'); if (old) old.remove();
+    const wa = S().whatsapp_updates_enabled !== false;
+    body.insertAdjacentHTML('afterbegin', `<div id="gp15-trk" class="gp14-lim"><span style="flex:1;min-width:200px"><b>Tracking link</b> <span style="color:var(--faint)">— send it to the customer again any time</span></span>
+      <button class="mini-btn" type="button" onclick="gpTrk('${esc(id)}','copy')">Copy</button>
+      ${wa ? `<button class="mini-btn" type="button" onclick="gpTrk('${esc(id)}','wa')">WhatsApp</button>` : ''}
+      <button class="mini-btn" type="button" onclick="gpTrk('${esc(id)}','mail')">Email</button></div>`);
+  }
+  window.gpTrk = async function (id, how) {
+    const c = ctx(id); if (!c) return;
+    if (how === 'copy') { try { await navigator.clipboard.writeText(c.link); showToast('Tracking link copied', 'good'); } catch (_) { customAlert(c.link, { title: 'Tracking link' }); } return; }
+    if (how === 'wa') {
+      if (S().whatsapp_updates_enabled === false) return showToast('WhatsApp is switched off in Settings', 'bad');
+      audit('track-link-wa', `${c.j.plate} → ${c.j.cust_name || '—'}`, { job_id: id });
+      return _waOpen(c.phone, GP.t('wa.trackLink', c.lang, { name: c.first, plate: c.j.plate || '', ws: _wsName(), link: c.link }));
+    }
+    let to = c.email;
+    if (!to) { to = ((await customPrompt('Customer email address', { title: 'Send tracking link', placeholder: 'name@example.com', okLabel: 'Send' })) || '').trim(); if (!to) return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return showToast('That email address doesn\'t look right', 'bad');
+    const ws = _wsName();
+    const html = `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:20px;color:#16130e"><h2 style="margin:0 0 12px">${esc(ws)}</h2><p>Hi ${esc(c.first)},</p><p>You can follow the progress of <b>${esc(c.j.plate || 'your vehicle')}</b> live here:</p>
+      <p><a href="${esc(c.link)}" style="display:inline-block;padding:12px 22px;background:#16130e;color:#fff;border-radius:8px;text-decoration:none;font-weight:700">Track your car</a></p><p style="color:#666;font-size:12px">Or copy this link: ${esc(c.link)}</p></div>`;
+    try { await _smtpSend({ to, subject: `Track ${c.j.plate || 'your vehicle'} · ${ws}`, html, fromName: ws }); audit('track-link-mail', `${c.j.plate} → ${to}`, { job_id: id }); showToast('Tracking link emailed to ' + to, 'good'); }
+    catch (e) { showToast('Could not send: ' + (e.message || e), 'bad'); }
+  };
+
+  // ───────── 6 · Appointment hours check (staff-entered appointments) ─────────
+  function hoursMsg(date, time) {
+    if (!date || !time) return '';
+    const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const def = { open: true, from: '09:00', to: '18:00' }, ob = S().online_booking || {};
+    const dow = new Date(date + 'T12:00:00').getDay(), h = (ob.hours || {})[DAYS[dow]] || (dow === 0 ? { open: false } : def), t = toMin(time);
+    if (!h.open) return `The workshop is closed on ${NAMES[dow]}s.`;
+    if (t < toMin(h.from)) return `That is before opening time (${h.from}).`;
+    const before = ob.lastBeforeClose >= 0 ? +ob.lastBeforeClose : 60, lastOk = Math.min(toMin(h.to) - before, ob.lastSlot ? toMin(ob.lastSlot) : 1e9);
+    if (t > lastOk) return `That is after the last drop-off time (${hhmm(Math.max(0, lastOk))}) — closing is ${h.to}.`;
+    if ((ob.breaks || []).some(b => t >= toMin(b.from) && t < toMin(b.to))) return `That falls in the daily break (${ob.breaks[0].from}–${ob.breaks[0].to}).`;
+    if ((ob.blocks || []).some(b => b.date === date && (b.allDay || (t >= toMin(b.from) && t < toMin(b.to))))) return 'That date/time is blocked in your online-booking calendar.';
+    return '';
+  }
+  const _sb = window.saveBooking;
+  if (typeof _sb === 'function') window.saveBooking = async function () {
+    try {
+      const date = (g('bf-date') || {}).value, time = (g('bf-time') || {}).value, m = hoursMsg(date, time);
+      if (m && !(await customConfirm(m + ' Book it anyway?', { title: 'Outside opening hours', okLabel: 'Book anyway' }))) return;
+    } catch (e) { console.warn('[hours check]', e); }
+    return _sb.apply(this, arguments);
+  };
+
+  // ───────── 7 · Website booking widget builder (shown in Online booking → "Put booking on your own website") ─────────
+  window.gpEmbedPanel = function (url, c) {
+    const col = /^#[0-9a-fA-F]{6}$/.test(c.brandColor || '') ? c.brandColor : '#ff7a18';
+    return `<div style="background:var(--bg2);border-radius:12px;padding:14px;margin:10px 0 14px" id="gp15-emb">
+      <div style="font-weight:700;margin-bottom:8px">Design your booking button</div>
+      <div class="f-row r3" style="gap:10px">
+        <div class="f-grp"><label>Style</label><select id="gpe-mode" onchange="gpEmbedUpd()"><option value="popup">Button that opens the form</option><option value="floating">Floating button (corner of every page)</option><option value="inline">Form shown on the page</option></select></div>
+        <div class="f-grp"><label>Button text</label><input id="gpe-text" maxlength="40" value="Book a service" oninput="gpEmbedUpd()"></div>
+        <div class="f-grp"><label>Colour</label><input type="color" id="gpe-col" value="${esc(col)}" oninput="gpEmbedUpd()" style="width:60px;height:38px;padding:2px"></div>
+        <div class="f-grp"><label>Page look</label><select id="gpe-theme" onchange="gpEmbedUpd()"><option value="light">Light</option><option value="dark">Dark</option></select></div>
+        <div class="f-grp"><label>Pre-select a service</label><select id="gpe-svc" onchange="gpEmbedUpd()"><option value="">Let the customer choose</option>${(c.services || []).map(s => `<option>${esc(s)}</option>`).join('')}</select></div>
+      </div>
+      <div style="font-size:12.5px;font-weight:600;margin:8px 0 4px">Paste this into your website, once, where you want it</div>
+      <textarea id="gpe-code" readonly rows="4" onclick="this.select()" data-base="${esc(url.replace(/\/book\/[^/]*$/, ''))}" data-slug="${esc(c.slug || '')}" style="width:100%;font:12px 'Courier New',monospace;padding:8px;border-radius:8px;border:1px solid var(--brd2);background:var(--surf);color:var(--txt)"></textarea>
+      <button class="mini-btn" type="button" onclick="navigator.clipboard.writeText(document.getElementById('gpe-code').value).then(()=>showToast('Code copied','good'))">Copy code</button>
+      <a class="mini-btn" id="gpe-prev" target="_blank" rel="noopener" style="text-decoration:none">Preview the form</a>
+      <div style="font-size:11.5px;color:var(--faint);margin-top:6px">Works on Wix, WordPress, Squarespace, Shopify and plain HTML. The form always follows your latest hours, services and colours — you never need to paste it again.</div></div>`;
+  };
+  window.gpEmbedUpd = function () {
+    const t = g('gpe-code'); if (!t) return;
+    const v = id => (g(id) || {}).value || '', q = s => String(s).replace(/"/g, '&quot;');
+    t.value = `<script src="${t.dataset.base}/embed.js" data-workshop="${t.dataset.slug}" data-mode="${v('gpe-mode')}" data-text="${q(v('gpe-text') || 'Book a service')}" data-color="${v('gpe-col')}" data-theme="${v('gpe-theme')}"${v('gpe-svc') ? ` data-service="${q(v('gpe-svc'))}"` : ''} async><\/script>`;
+    const p = g('gpe-prev'); if (p) p.href = `${t.dataset.base}/book/${t.dataset.slug}?embed=1&theme=${v('gpe-theme')}&accent=${encodeURIComponent(v('gpe-col'))}${v('gpe-svc') ? '&service=' + encodeURIComponent(v('gpe-svc')) : ''}`;
+  };
+  document.addEventListener('toggle', e => { if (e.target && e.target.querySelector && e.target.querySelector('#gp15-emb')) setTimeout(() => window.gpEmbedUpd(), 0); }, true);
+  document.addEventListener('click', e => { if (e.target && e.target.closest && e.target.closest('#obCard summary')) setTimeout(() => window.gpEmbedUpd(), 30); });
+
+  // ───────── Settings card ─────────
+  const svcList = () => { try { return [...new Set((typeof departments === 'function' ? departments() : []).flatMap(d => serviceTypesFor(d)))]; } catch (_) { return []; } };
+  function tplRow(t) {
+    return `<div class="g15-tpl" style="background:var(--bg2);border-radius:10px;padding:10px;margin-bottom:8px"><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
+      <input class="g15-svc" list="g15-svcs" placeholder="Service type, e.g. Full service" value="${esc(t.svc || '')}" style="flex:1"><button class="mini-btn danger" type="button" onclick="this.closest('.g15-tpl').remove()">Remove</button></div>
+      <textarea class="g15-items" rows="5" placeholder="One check per line&#10;Engine oil level&#10;Brake pad thickness&#10;Tyre pressure">${esc((t.items || []).join('\n'))}</textarea></div>`;
+  }
+  window.gp15AddTpl = function () { const h = g('g15-tpls'); if (h) h.insertAdjacentHTML('beforeend', tplRow({})); };
+  window.gp15Reset = function (key) { const t = g('g15-m-' + key); if (t) { t.value = defaultText(key); } };
+  function renderCard() {
+    const body = g('settingsBody'); if (!body || !isAdminRole()) return;
+    let host = g('gp15CardHost');
+    if (!host) { host = document.createElement('div'); host.id = 'gp15CardHost'; const grid = body.firstElementChild; if (!grid) return; const after = g('gp12CardHost') || g('moreCardHost') || g('extrasCardHost') || g('obCardHost'); grid.insertBefore(host, after ? after.nextSibling : null); }
+    const s = S(), req = s.required || {}, tpl = s.msg_tpl || {};
+    const chk = (id, on, label) => `<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} style="width:16px;height:16px"> ${label}</label>`;
+    host.innerHTML = `<div class="card" style="padding:18px"><h3 style="margin:0 0 4px">Documents, wording &amp; checks</h3>
+      <div style="color:var(--faint);font-size:13px;margin-bottom:14px;max-width:640px">Make estimates, invoices and customer messages sound like your workshop. Have a lawyer or accountant review any terms you publish.</div>
+      <div style="display:grid;gap:14px">
+        <div style="background:var(--bg2);border-radius:12px;padding:14px"><b>Terms on printed documents</b>
+          <div class="f-grp" style="margin-top:8px"><label>Default payment terms (days)</label><input type="number" id="g15-pt" min="0" max="180" value="${Number(s.payment_terms_days) || 0}" style="max-width:120px"><div style="font-size:11.5px;color:var(--faint);margin-top:3px">0 = pay on delivery. Otherwise invoices show a due date, and the invoice list flags overdue ones. A fleet customer's own terms win.</div></div>
+          <div class="f-grp"><label>Estimate terms</label><textarea id="g15-est" rows="3" placeholder="e.g. Estimate valid for 7 days. Final price may change if more faults are found.">${esc(s.estimate_terms || '')}</textarea></div>
+          <div class="f-grp"><label>Invoice terms</label><textarea id="g15-inv" rows="3" placeholder="e.g. 30-day warranty on labour. Parts as per manufacturer warranty. Goods once sold will not be taken back.">${esc(s.invoice_terms || '')}</textarea></div>
+          <div class="f-grp"><label>Footer line</label><input id="g15-foot" maxlength="200" value="${esc(s.doc_footer || '')}" placeholder="e.g. Thank you for choosing us · Open Mon–Sat 9–6"></div></div>
+        <div style="background:var(--bg2);border-radius:12px;padding:14px"><b>Required before a job moves on</b>
+          <div style="font-size:12.5px;color:var(--faint);margin:6px 0">Checked when a job is moved to final checks, ready, client informed or delivered. Owners and managers can still continue after a warning.</div>
+          ${chk('g15-r-odo', req.odometer, 'Odometer reading')}${chk('g15-r-mech', req.mechanic, 'A mechanic assigned')}${chk('g15-r-insp', req.inspection, 'Vehicle inspection started (at least one item marked)')}${chk('g15-r-ph', req.photos, 'At least one job photo')}</div>
+        <div style="background:var(--bg2);border-radius:12px;padding:14px"><b>Inspection checklist per service type</b>
+          <div style="font-size:12.5px;color:var(--faint);margin:6px 0 8px">When a job of that type is opened for the first time, the inspection list starts with these checks instead of the general list.</div>
+          <datalist id="g15-svcs">${svcList().map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+          <div id="g15-tpls">${(s.dvi_tpl || []).map(tplRow).join('')}</div><button class="mini-btn" type="button" onclick="gp15AddTpl()">+ Add a checklist</button></div>
+        <details style="background:var(--bg2);border-radius:12px;padding:14px"><summary style="cursor:pointer;font-weight:700">Customer WhatsApp wording</summary>
+          <div style="font-size:12.5px;color:var(--faint);margin:8px 0">Edit the text. Keep the {tags} — they are filled in for each customer. Your wording is used for every language.</div>
+          ${WA.map(([k, label]) => { const def = defaultText(k), tags = [...new Set((def.match(/\{\w+\}/g) || []))].join(' '); return `<div class="f-grp" style="margin-bottom:10px"><label>${esc(label)} <span style="color:var(--faint);font-weight:500">${esc(tags)}</span></label>
+            <textarea id="g15-m-${k}" rows="2">${esc(tpl[k] || def)}</textarea><button class="mini-btn" type="button" onclick="gp15Reset('${k}')">Reset to default</button></div>`; }).join('')}</details>
+      </div>
+      <div style="margin-top:14px"><button class="add-btn" type="button" onclick="gp15Save()">Save</button></div></div>`;
+  }
+  window.gp15Save = async function () {
+    const s = S(), val = id => ((g(id) || {}).value || '').trim(), on = id => !!(g(id) || {}).checked;
+    s.payment_terms_days = Math.min(180, Math.max(0, Number(val('g15-pt')) || 0));
+    s.estimate_terms = val('g15-est').slice(0, 1200); s.invoice_terms = val('g15-inv').slice(0, 1200); s.doc_footer = val('g15-foot').slice(0, 200);
+    s.required = { odometer: on('g15-r-odo'), mechanic: on('g15-r-mech'), inspection: on('g15-r-insp'), photos: on('g15-r-ph') };
+    s.dvi_tpl = [...document.querySelectorAll('#g15-tpls .g15-tpl')].map(r => ({ svc: ((r.querySelector('.g15-svc') || {}).value || '').trim().slice(0, 60),
+      items: ((r.querySelector('.g15-items') || {}).value || '').split('\n').map(x => x.trim()).filter(Boolean).slice(0, 60) })).filter(t => t.svc && t.items.length);
+    const tpl = {}; WA.forEach(([k]) => { const v = val('g15-m-' + k); if (v && v !== defaultText(k)) tpl[k] = v.slice(0, 600); }); s.msg_tpl = tpl;
+    try { await wsSaveSettings(); } catch (e) { return showToast('Save failed: ' + (e.message || e), 'bad'); }
+    showToast('Saved', 'good');
+  };
+  const _rs = window.renderSettings;
+  if (typeof _rs === 'function') window.renderSettings = async function () { const r = await _rs.apply(this, arguments); try { renderCard(); } catch (e) { console.warn('[gp15 card]', e); } return r; };
+  window.__gp15 = { dueOf, hoursMsg, termsDays, docBlock };
 })();
 </script>
 <script src="../gp-plate.js"></script>
