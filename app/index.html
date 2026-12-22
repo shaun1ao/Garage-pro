@@ -3460,8 +3460,8 @@ window._gpSearch = function(qRaw) {
       if (collect(b.plate)) res.push({ kind: 'Vehicle', plate: b.plate, label: b.plate, sub: `Vehicle 360° · ${b.vehicle || 'everything about this car'}${b.cust_name ? ' · ' + b.cust_name : ''}` });
   }
   for (const j of (D.jobs || [])) {
-    if (has(j.plate) || has(j.cust_name) || has(j.type) || plateHit(j.plate))
-      res.push({ kind: 'Job', id: j.id, label: `${j.plate || '—'} · ${j.cust_name || '—'}`, sub: `Job card · ${j.status || ''}` });
+    if (has(j.plate) || has(j.cust_name) || has(j.type) || plateHit(j.plate) || has(j.job_no))
+      res.push({ kind: 'Job', id: j.id, label: `${j.plate || '—'} · ${j.cust_name || '—'}`, sub: `Job card${j.job_no ? ' ' + j.job_no : ''} · ${j.status || ''}` });
   }
   for (const b of (D.bookings || [])) {
     if (has(b.plate) || has(b.cust_name) || has(b.booking_no) || plateHit(b.plate) || phoneHit(b.cust_phone))
@@ -4407,7 +4407,7 @@ function _renderRecentJobs() {
   wrap.innerHTML = jobs.map(j => {
     const inv = (D.invoices || []).find(i => i.job_id === j.id);
     const amt = inv ? _invoiceTotals(inv).roundOff : null;
-    const shortId = 'JOB-' + (j.id || '').slice(-5).toUpperCase();
+    const shortId = gpJobNo(j);
     const date = (j.created_at || '').slice(0, 10) || '—';
     return `<div class="recent-job-row">
       <div>
@@ -4804,6 +4804,38 @@ window.ensureQR = ensureQR;
 
 // Small unique-ish ID for new records (matches desktop's _uid())
 function uid(prefix = '') { return (prefix ? prefix + '-' : '') + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+// ── Job card numbers: (prefix)-(customer initials)(job count)(last 4 of phone)
+// e.g. Nitin Rameshchandra, 5th job, phone …0404  →  JB-NR50404.
+// Stored on the job as job_no at creation so it never changes; older jobs
+// without one fall back to the old id-based number.
+function gpJobPrefix() {
+  const p = String((D.settings || {}).job_prefix || 'JB').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  return p || 'JB';
+}
+function gpJobNo(j) {
+  if (!j) return '';
+  if (j.job_no) return j.job_no;
+  return j.id ? 'JOB-' + String(j.id).slice(-7).toUpperCase() : '';
+}
+function _gpPhone10(ph) { return String(ph || '').replace(/\D/g, '').slice(-10); }
+function _gpJobPhone(j) {
+  const b = (D.bookings || []).find(x => x.id === j.booking_id) || {};
+  return b.cust_phone || j.cust_phone || '';
+}
+function gpMakeJobNo(b, newId) {
+  const name = String(b.cust_name || '').replace(/[^A-Za-z\u00C0-\u024F\u0900-\u097F\s]/g, ' ').trim();
+  let ini = name.split(/\s+/).filter(Boolean).slice(0, 3).map(w => w[0]).join('').toUpperCase();
+  if (!ini) ini = 'XX';
+  const ph = _gpPhone10(b.cust_phone);
+  const last4 = ph ? ph.slice(-4) : '0000';
+  const mine = (D.jobs || []).filter(j => j.id !== newId && (ph ? _gpPhone10(_gpJobPhone(j)) === ph
+      : (j.cust_name || '').trim().toLowerCase() === name.toLowerCase()));
+  const taken = new Set((D.jobs || []).filter(j => j.id !== newId).map(j => j.job_no).filter(Boolean));
+  let n = mine.length + 1, no;
+  do { no = gpJobPrefix() + '-' + ini + n + last4; n++; } while (taken.has(no));
+  return no;
+}
 function nowStr() { return new Date().toISOString().slice(0, 19).replace('T', ' '); }
 
 // Relative "time ago" for any nowStr()-formatted timestamp (UTC, no zone
@@ -6136,6 +6168,7 @@ async function _spinJobCardFromBooking(bookingId, opts = {}) {
     odometer_in:   Number(b.odometer_in || 0)
   };
   D.jobs = D.jobs || [];
+  newJob.job_no = gpMakeJobNo(b, newJob.id);
   D.jobs.push(newJob);
   // Opening a job card means the car is physically in the workshop — mark the
   // booking Arrived (if it isn't already past that) so it shows on the
@@ -7999,7 +8032,7 @@ window.printJobCard = function(jobId) {
     <div class="ws">${esc(s.workshop_name || 'Workshop')}
       <div class="sub">${esc([s.address, s.phone].filter(Boolean).join(' · '))}</div>
     </div>
-    <div class="tag"><b>JOB CARD</b>${esc(j.id ? 'JOB-' + j.id.slice(-7).toUpperCase() : '')}<br>${esc((j.created_at || '').slice(0, 16))}</div>
+    <div class="tag"><b>JOB CARD</b>${esc(gpJobNo(j))}<br>${esc((j.created_at || '').slice(0, 16))}</div>
   </div>
 
   <div class="plate">${esc(j.plate || '—')}</div>
@@ -15702,6 +15735,14 @@ async function renderSettings(force = false) {
         <h3 style="margin:0 0 6px">Workflow extras</h3>
         <div style="color:var(--faint);font-size:13px;margin-bottom:14px">Optional automations. Changes save instantly.</div>
 
+        <div style="margin-bottom:14px;font-size:12.5px;color:var(--dim)">
+          <b style="font-family:var(--fd);font-size:14px;color:var(--txt)">Job card numbers</b><br>
+          Format: prefix – customer initials – job count – last 4 digits of phone, e.g. <b id="sf-jp-ex">${escapeHtml((s.job_prefix || 'JB').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6) || 'JB')}-NR50404</b>.
+          <span style="display:inline-flex;align-items:center;gap:6px;margin-left:6px">Prefix
+            <input type="text" id="sf-jobprefix" maxlength="6" value="${escapeHtml(s.job_prefix || 'JB')}" onchange="_wfToggle('job_prefix', (this.value||'JB').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6)||'JB'); this.value=(this.value||'JB').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6)||'JB'; document.getElementById('sf-jp-ex').textContent=this.value+'-NR50404'" style="width:70px;padding:4px 8px;border-radius:6px;border:1px solid var(--brd2);background:var(--bg2);color:var(--txt);font-size:12.5px;text-transform:uppercase" /></span>
+          <br>Applies to new job cards only; existing ones keep their number.
+        </div>
+
         <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin-bottom:12px">
           <input type="checkbox" id="sf-wf-sla" ${s.sla_alerts_enabled !== false ? 'checked' : ''} onchange="_wfToggle('sla_alerts_enabled', this.checked)" style="width:18px;height:18px;cursor:pointer;margin-top:1px" />
           <span><b style="font-family:var(--fd);font-size:14px">Stuck-job alerts</b><br>
@@ -17805,7 +17846,7 @@ function _seedInvoiceFromJob(jobId) {
   };
   inv.service           = b.service || j.type || '';
   inv.advisor_name      = b.service_advisor || '';
-  inv.job_card_no       = j.id ? ('JOB-' + (j.id || '').slice(-7).toUpperCase()) : '';
+  inv.job_card_no       = gpJobNo(j);
   inv.service_suggestions = (j.delivery_notes || '').split('\n').map(s => s.trim()).filter(Boolean);
   // Prefer the first mechanic from the assignment list; fall back to the legacy single name
   const mechs = (j.mechanics && j.mechanics.length) ? j.mechanics : (j.mechanic ? [j.mechanic] : []);
@@ -24908,7 +24949,7 @@ async function renderWorkload(force = false) {
       sec('Findings / work carried out (handwritten)', lines(5)),
       sec('Technician notes', lines(3))
     ].join('');
-    const jobNo = j.id ? 'JOB-' + j.id.slice(-7).toUpperCase() : '';
+    const jobNo = gpJobNo(j);
     const long = volume > 42;
     const veh = [b.veh_make, b.veh_model, b.veh_year].filter(Boolean).join(' ') || b.vehicle || '';
     const details = `<div class="grid"><table class="kv">${kv('Customer', j.cust_name || b.cust_name)}${kv('Phone', phone)}${kv('Vehicle', veh)}${kv('VIN', j.vin || b.vin)}${kv('Odometer in', b.odometer_in ? b.odometer_in + ' km' : '')}</table>
