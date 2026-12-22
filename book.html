@@ -139,6 +139,7 @@ function slotsFor(date) {
   for (let t = toMin(hrs.from); t + step <= toMin(hrs.to); t += step) {
     const end = t + step;
     if (W.lastSlot && t > toMin(W.lastSlot)) break;                                           // owner's "last appointment starts at"
+    if (t > toMin(hrs.to) - (W.lastBeforeClose >= 0 ? +W.lastBeforeClose : 60)) break;       // last drop-off: N minutes before closing (default 60)
     if ((W.breaks || []).some(b => t < toMin(b.to) && end > toMin(b.from))) continue;       // lunch etc.
     if (blocks.some(b => t < toMin(b.to) && end > toMin(b.from))) continue;                   // specific blocked window
     if (earliest >= 0 && t < earliest) continue;                                              // too soon
@@ -169,6 +170,8 @@ function openDays() {
     W = snap.data();
     if (!W.enabled) return deny('booking');
     applyBrand(W.brand, W.name);
+    { const want = (QS.get('service') || '').trim().toLowerCase();                 // ?service=Oil%20change pre-selects a service (for "Book an oil change" buttons)
+      if (want) { const hit = (W.services || []).map(x => typeof x === 'string' ? x : x.name).find(n => n && n.toLowerCase() === want); if (hit) sel.service = hit; } }
     await loadHolds();
     document.title = `Book a service · ${W.name || 'Garage'}`;
     render();
