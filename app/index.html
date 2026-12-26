@@ -17466,6 +17466,7 @@ async function renderInvoices(force = false) {
         <td class="k" style="white-space:nowrap">${escapeHtml(cur)} ${total.toLocaleString('en-IN')}${!inv.is_estimate ? (inv.payment_status === 'Paid' ? ' <span style="font-size:9px;font-weight:800;color:var(--teal)">● PAID</span>' : inv.payment_status === 'Partial' ? ' <span style="font-size:9px;font-weight:800;color:var(--acc2)">● PARTIAL</span>' : ' <span style="font-size:9px;font-weight:800;color:var(--red)">● DUE</span>') : ''}</td>
         <td>${statusPill(inv.status || 'Draft')}</td>
         <td><div class="row-act">
+          ${window.tpInvBtn ? window.tpInvBtn(inv) : ''}
           ${(!inv.is_estimate && inv.status !== 'Cancelled' && inv.payment_status !== 'Paid') ? `<button class="mini-btn" style="border-color:rgba(var(--tint-rgb),.5);color:var(--teal)" onclick="_quickMarkPaid('${escapeHtml(inv.id)}')" title="Mark this invoice fully paid"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M20 6 9 17l-5-5"/></svg>Paid</button>
           <button class="mini-btn warn" onclick="chasePayment('${escapeHtml(inv.id)}')" title="Send the customer a payment reminder (WhatsApp or email)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>Chase</button>` : ''}
           <button class="mini-btn good" onclick="viewInvoice('${escapeHtml(inv.id)}')" title="View / print"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>View</button>
@@ -26398,6 +26399,7 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
     { id: 'team', title: 'Team & access', desc: 'Role permissions, dashboard widgets, PINs, staff login and branches', icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6 6 0 0 1 3.5 5.5"/>' },
     { id: 'comms', title: 'Customer messages', desc: 'Emails, WhatsApp updates and the language customers receive', icon: '<path d="M21 11.5a8.4 8.4 0 0 1-12 7.6L3 21l1.9-5.6A8.4 8.4 0 1 1 21 11.5z"/>' },
     { id: 'billing', title: 'Billing, payments & tax', desc: 'Invoice fees, pay-online link, warranty and e-invoicing', icon: '<path d="M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4"/>' },
+    { id: 'loyalty', title: 'Loyalty', desc: 'TorquePlus customer points: apply, switch on, set the rates and see balances', icon: '<path d="M12 2l3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9z"/>' },
     { id: 'extra', title: 'Extra features', desc: 'Optional add-ons: customer extras, pickups, vouchers, breakdown requests, parts exchange', icon: '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1L3.2 9.4l6.1-.8z"/>' },
     { id: 'data', title: 'Data & account', desc: 'Import customers and the danger zone', icon: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>' }
   ];
@@ -29886,6 +29888,237 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
   const _rs = window.renderSettings;
   if (typeof _rs === 'function') window.renderSettings = async function () { const r = await _rs.apply(this, arguments); try { renderCard(); } catch (e) { console.warn('[gp15 card]', e); } return r; };
   window.__gp15 = { dueOf, hoursMsg, termsDays, docBlock };
+})();
+</script>
+<script>
+// ═════════════════════════════════════════════════════════════════════════════
+//  TORQUEPLUS LOYALTY (gp16)
+//  - Apply on garagepro.me/torqueplus.html; an admin approves and assigns the workshop's TorquePlus ID (loyalty_applications/{uid}).
+//  - Once approved the workshop switches it on in Settings → Loyalty (settings.loyalty). Rates default to siteConfig/torqueplus.
+//  - Points are credited when an invoice becomes Paid; they are used as a negative line on an unpaid invoice.
+//  - Balances live in users/{uid}/loyalty (the workshop's own copy) and are mirrored to loyalty_accounts / loyalty_lookup so a
+//    customer can see them at garagepro.me/loyalty.html with their mobile number.
+// ═════════════════════════════════════════════════════════════════════════════
+(function () {
+  const g = id => document.getElementById(id);
+  const S = () => (D.settings || (D.settings = {}));
+  const num = (v, d) => { const n = Number(v); return isFinite(n) && v !== '' && v !== null ? n : d; };
+  const p10 = v => String(v || '').replace(/\D/g, '').slice(-10);
+  const esc = s => escapeHtml(String(s == null ? '' : s));
+  const DEF = {
+    open: true, earn_rupees: 100, point_value: 1, min_redeem: 100, max_redeem_pct: 50,
+    tiers: [{ name: 'Silver', min: 0, bonus: 0 }, { name: 'Gold', min: 1000, bonus: 10 }, { name: 'Platinum', min: 3000, bonus: 20 }]
+  };
+  const T = { cfg: null, app: undefined, items: null, ready: null, q: '' };
+  const inflight = new Set();
+  const sha = async s => { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(s).trim().toLowerCase())); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); };
+
+  async function load(force) {
+    if (T.ready && !force) return T.ready;
+    T.ready = (async () => {
+      try { const d = await fbDb.collection('siteConfig').doc('torqueplus').get(); T.cfg = Object.assign({}, DEF, d.exists ? d.data() : {}); } catch (e) { T.cfg = Object.assign({}, DEF); }
+      try { const a = await fbDb.collection('loyalty_applications').doc(wsUid()).get(); T.app = a.exists ? a.data() : null; } catch (e) { T.app = null; console.warn('[torqueplus] application', e.message || e); }
+      if (T.app && T.app.status === 'approved') T.items = await wsLoad('loyalty'); else T.items = T.items || [];
+    })();
+    return T.ready;
+  }
+  const L = () => S().loyalty || {};
+  const approved = () => !!(T.app && T.app.status === 'approved');
+  const active = () => approved() && L().enabled === true;
+  const rates = () => {
+    const c = T.cfg || DEF, l = L();
+    return { earn: Math.max(1, num(l.earn_rupees, num(c.earn_rupees, 100))), pv: Math.max(0, num(l.point_value, num(c.point_value, 1))),
+      min: Math.max(0, num(l.min_redeem, num(c.min_redeem, 0))), maxPct: Math.min(100, Math.max(0, num(l.max_redeem_pct, num(c.max_redeem_pct, 50)))) };
+  };
+  const tiersOf = () => ((T.cfg || DEF).tiers || DEF.tiers).slice().sort((a, b) => a.min - b.min);
+  const tierFor = lifetime => { let t = tiersOf()[0] || { name: '', min: 0, bonus: 0 }; tiersOf().forEach(x => { if (lifetime >= x.min) t = x; }); return t; };
+  const cust = ph => (T.items || []).find(r => r.id === ph);
+  const getOrMake = (ph, name, phone, email) => {
+    let r = cust(ph);
+    if (!r) { r = { id: ph, name: name || '', phone: phone || ph, email: '', points: 0, lifetime: 0, history: [], joined: nowStr() }; (T.items || (T.items = [])).push(r); }
+    if (name && !r.name) r.name = name;
+    if (email && !r.email) r.email = String(email).trim().toLowerCase();
+    return r;
+  };
+  const addHist = (r, pts, note, inv) => { r.history.unshift({ t: nowStr(), pts, note: String(note).slice(0, 80), inv: inv || '' }); r.history = r.history.slice(0, 40); };
+
+  async function mirror(r) {
+    if (!approved()) return;
+    const ws = wsUid(), t = tierFor(r.lifetime), x = rates(), nm = S().workshop_name || (T.app && T.app.workshop_name) || '';
+    const eh = r.email ? await sha(r.email) : '';
+    await fbDb.collection('loyalty_lookup').doc(r.id).collection('ws').doc(ws).set({ ws, ws_name: nm, tp_id: T.app.tp_id || '', has_email: !!r.email, eh, first: String(r.name || '').split(' ')[0].slice(0, 30) });
+    await fbDb.collection('loyalty_accounts').doc(ws + '_' + r.id).set({ ws, phone10: r.id, name: r.name || '', email: r.email || '', points: r.points, lifetime: r.lifetime, tier: t.name,
+      tiers: tiersOf().map(a => ({ name: a.name, min: a.min })), history: (r.history || []).slice(0, 15).map(h => ({ t: h.t, pts: h.pts, note: h.note })),
+      ws_name: nm, tp_id: T.app.tp_id || '', currency: String(_cur()).trim(), point_value: x.pv, min_redeem: x.min, updated: nowStr() });
+  }
+  async function persist(r, alsoInvoices) {
+    const jobs = [wsSave('loyalty', T.items)];
+    if (alsoInvoices) jobs.push(wsSave('invoices', D.invoices));
+    try { await Promise.all(jobs); } catch (e) { showToast('Could not save loyalty points: ' + (e.message || e), 'bad'); }
+    try { await mirror(r); } catch (e) { console.warn('[torqueplus] mirror', e); showToast('Points saved, but the customer view could not be updated: ' + (e.code || e.message || e), 'warn'); }
+  }
+
+  // ── earn ──────────────────────────────────────────────────────────────────
+  async function credit(inv) {
+    if (!inv || inv.is_estimate || inv.tp_done || inflight.has(inv.id)) return;
+    inflight.add(inv.id);
+    try {
+      await load();
+      if (!active()) return;
+      const ph = p10(inv.customer && inv.customer.phone);
+      if (!ph) { inv.tp_done = true; inv.tp_pts = 0; await wsSave('invoices', D.invoices); return; }
+      const total = _invoiceTotals(inv).roundOff, x = rates(), r = getOrMake(ph, inv.customer.name, inv.customer.phone, inv.customer.email);
+      const base = Math.floor(total / x.earn), bonus = Math.floor(base * num(tierFor(r.lifetime).bonus, 0) / 100), pts = base + bonus;
+      inv.tp_done = true; inv.tp_pts = pts;
+      if (pts > 0) { r.points += pts; r.lifetime += pts; addHist(r, pts, `Invoice ${inv.number || ''}`.trim(), inv.id); }
+      await persist(r, true);
+      if (pts > 0) showToast(`+${pts} TorquePlus points for ${r.name || r.phone}`, 'good');
+    } catch (e) { console.warn('[torqueplus] credit', e); }
+    finally { inflight.delete(inv.id); }
+  }
+  const _np = window._normaliseInvoicePayment || (typeof _normaliseInvoicePayment === 'function' ? _normaliseInvoicePayment : null);
+  if (_np) {
+    const wrapped = function (inv, opts) { const r = _np.apply(this, arguments); try { if (inv && inv.payment_status === 'Paid' && !inv.tp_done && T.app !== null) credit(inv); } catch (e) {} return r; };
+    window._normaliseInvoicePayment = wrapped; try { _normaliseInvoicePayment = wrapped; } catch (e) {}
+  }
+  // an invoice rebuilt from its job card must keep the redemption line
+  const _rs = window._resyncInvoiceFromJob || (typeof _resyncInvoiceFromJob === 'function' ? _resyncInvoiceFromJob : null);
+  if (_rs) {
+    const w2 = function (inv, j) { const keep = (inv.lines || []).filter(l => l.tp); const r = _rs.apply(this, arguments); if (keep.length) inv.lines = (inv.lines || []).concat(keep); return r; };
+    window._resyncInvoiceFromJob = w2; try { _resyncInvoiceFromJob = w2; } catch (e) {}
+  }
+
+  // ── redeem ────────────────────────────────────────────────────────────────
+  const redeemableNow = inv => !!(inv && !inv.is_estimate && inv.status !== 'Cancelled' && inv.payment_status !== 'Paid' && active());
+  window.tpInvBtn = function (inv) {
+    if (!redeemableNow(inv)) return '';
+    if (inv.tp_redeemed) return `<button class="mini-btn" onclick="tpUndoRedeem('${esc(inv.id)}')" title="Give the ${inv.tp_redeemed} TorquePlus points back and remove the discount">Undo ${inv.tp_redeemed} pts</button>`;
+    if (!p10(inv.customer && inv.customer.phone)) return '';
+    return `<button class="mini-btn" onclick="tpRedeem('${esc(inv.id)}')" title="Use the customer's TorquePlus points as a discount">TorquePlus</button>`;
+  };
+  window.tpRedeem = async function (invId) {
+    await load();
+    const inv = (D.invoices || []).find(x => x.id === invId); if (!inv || !redeemableNow(inv)) return;
+    const ph = p10(inv.customer.phone), r = cust(ph), x = rates(), cur = _cur();
+    if (!r || r.points <= 0) return customAlert(`${inv.customer.name || 'This customer'} has no TorquePlus points yet. Points are added when an invoice is paid.`, { title: 'TorquePlus' });
+    if (r.points < x.min) return customAlert(`${r.name || r.phone} has ${r.points} points. At least ${x.min} points are needed to use them.`, { title: 'TorquePlus' });
+    const total = _invoiceTotals(inv).roundOff;
+    const cap = Math.max(0, Math.min(r.points, x.pv > 0 ? Math.floor((total * x.maxPct / 100) / x.pv) : 0));
+    if (cap <= 0) return customAlert('This invoice is too small to use points on.', { title: 'TorquePlus' });
+    _openSubModal({ title: 'Use TorquePlus points', size: '420px',
+      bodyHtml: `<div style="font-size:14px;line-height:1.6"><b>${esc(r.name || r.phone)}</b> · ${esc(tierFor(r.lifetime).name)}<br>Balance: <b>${r.points}</b> points (worth ${esc(cur)}${(r.points * x.pv).toLocaleString('en-IN')})<br>
+        You can use up to <b>${cap}</b> points on this invoice (${x.maxPct}% of ${esc(cur)}${total.toLocaleString('en-IN')} at most).</div>
+        <div class="f-grp" style="margin-top:12px"><label>Points to use</label><input type="number" id="tp-rd" min="1" max="${cap}" step="1" value="${cap}" oninput="document.getElementById('tp-rdv').textContent='${esc(cur)}'+(Math.max(0,Math.floor(this.value||0))*${x.pv}).toLocaleString('en-IN')"></div>
+        <div style="font-size:13px;color:var(--faint)">Discount: <b id="tp-rdv">${esc(cur)}${(cap * x.pv).toLocaleString('en-IN')}</b> — added to the invoice as a line. Tax is not adjusted; check with your accountant how you want to treat it.</div>`,
+      footHtml: `<button class="fbtn" onclick="closeSubModal()">Cancel</button><div style="flex:1"></div><button class="fbtn fbtn-save" onclick="tpApplyRedeem('${esc(invId)}')">Apply discount</button>` });
+  };
+  window.tpApplyRedeem = async function (invId) {
+    const inv = (D.invoices || []).find(x => x.id === invId); if (!inv || !redeemableNow(inv) || inv.tp_redeemed) return closeSubModal();
+    const r = cust(p10(inv.customer.phone)), x = rates(), n = Math.floor(Number((g('tp-rd') || {}).value) || 0), total = _invoiceTotals(inv).roundOff;
+    const cap = Math.max(0, Math.min(r ? r.points : 0, x.pv > 0 ? Math.floor((total * x.maxPct / 100) / x.pv) : 0));
+    if (!r || n < 1 || n > cap) return showToast(`Enter between 1 and ${cap} points`, 'bad');
+    closeSubModal();
+    (inv.lines || (inv.lines = [])).push({ name: `TorquePlus points redeemed (${n} pts)`, hsn: '', qty: 1, unit_price: -Math.round(n * x.pv * 100) / 100, disc_pct: 0, approval: 'approved', taxable: false, tp: true });
+    inv.tp_redeemed = n; inv.tp_discount = Math.round(n * x.pv * 100) / 100; inv.updated_at = nowStr();
+    r.points -= n; addHist(r, -n, `Used on ${inv.number || 'invoice'}`, inv.id);
+    audit('loyalty-redeem', `${inv.number || ''} · ${n} pts`, { invoice_id: inv.id });
+    showToast(`${n} points used — ${_cur()}${inv.tp_discount.toLocaleString('en-IN')} off`, 'good');
+    renderInvoices(); await persist(r, true);
+  };
+  window.tpUndoRedeem = async function (invId) {
+    const inv = (D.invoices || []).find(x => x.id === invId); if (!inv || !inv.tp_redeemed || inv.payment_status === 'Paid') return;
+    if (!(await customConfirm(`Give ${inv.tp_redeemed} TorquePlus points back and remove the discount from ${inv.number || 'this invoice'}?`, { title: 'Undo redemption' }))) return;
+    const r = cust(p10(inv.customer.phone)); const n = inv.tp_redeemed;
+    inv.lines = (inv.lines || []).filter(l => !l.tp); delete inv.tp_redeemed; delete inv.tp_discount; inv.updated_at = nowStr();
+    if (r) { r.points += n; addHist(r, n, `Returned from ${inv.number || 'invoice'}`, inv.id); }
+    audit('loyalty-redeem-undo', `${inv.number || ''} · ${n} pts`, { invoice_id: inv.id });
+    renderInvoices(); if (r) await persist(r, true); else await wsSave('invoices', D.invoices);
+  };
+  window.tpCanRedeem = redeemableNow;
+
+  // ── Settings → Loyalty ────────────────────────────────────────────────────
+  async function renderCard() {
+    const body = g('settingsBody'); if (!body || !isAdminRole()) return;
+    let host = g('tpCardHost');
+    if (!host) { host = document.createElement('div'); host.id = 'tpCardHost'; host.dataset.cat = 'loyalty'; const grid = body.firstElementChild; if (!grid || grid.id === 'setNav') return; grid.appendChild(host); }
+    host.innerHTML = `<div class="card" style="padding:18px"><h3 style="margin:0 0 4px">TorquePlus loyalty</h3><div style="color:var(--faint);font-size:13px">Loading…</div></div>`;
+    await load(true);
+    drawCard();
+  }
+  function drawCard() {
+    const host = g('tpCardHost'); if (!host) return;
+    const a = T.app, h = body => `<div class="card" style="padding:18px"><h3 style="margin:0 0 4px">TorquePlus loyalty</h3>${body}</div>`;
+    const apply = `<a class="add-btn" href="/torqueplus.html" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none">Apply on garagepro.me</a> <button class="mini-btn" type="button" onclick="tpRefresh()">Check status</button>`;
+    if (!a) return host.innerHTML = h(`<div style="color:var(--faint);font-size:13px;margin:6px 0 14px;max-width:620px">TorquePlus lets customers earn points on every paid invoice and use them on a later visit. Your workshop needs to apply first; once it is approved you get a TorquePlus ID and can switch it on here.</div>${apply}`);
+    if (a.status === 'pending') return host.innerHTML = h(`<div style="margin:8px 0"><span class="pill" style="font-weight:700">Waiting for review</span></div><div style="color:var(--faint);font-size:13px;margin-bottom:14px">Your application for <b>${esc(a.workshop_name)}</b> has been received. This section unlocks when it is approved.</div><button class="mini-btn" type="button" onclick="tpRefresh()">Check status</button>`);
+    if (a.status !== 'approved') return host.innerHTML = h(`<div style="margin:8px 0"><span class="pill" style="font-weight:700;color:var(--red)">Not approved</span></div><div style="color:var(--faint);font-size:13px;margin-bottom:14px">${a.admin_note ? esc(a.admin_note) + ' ' : ''}You can update your details and apply again.</div>${apply}`);
+    const l = L(), x = rates(), c = T.cfg || DEF, cur = _cur();
+    const field = (id, label, val, hint, max) => `<div class="f-grp"><label>${label}</label><input type="number" id="${id}" min="0" ${max ? `max="${max}"` : ''} step="any" value="${val}" style="max-width:150px"><div style="font-size:11.5px;color:var(--faint);margin-top:3px">${hint}</div></div>`;
+    const list = (T.items || []).slice().sort((p, q) => q.points - p.points), qq = T.q.toLowerCase();
+    const rows = list.filter(r => !qq || (r.name + ' ' + r.phone).toLowerCase().includes(qq)).slice(0, 60);
+    host.innerHTML = h(`
+      <div style="margin:8px 0 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="pill" style="font-weight:700;color:var(--teal)">Approved</span><span>TorquePlus ID <b style="font-family:monospace;font-size:15px">${esc(a.tp_id || '')}</b></span></div>
+      <label style="display:flex;gap:10px;align-items:center;font-weight:700;margin-bottom:6px"><input type="checkbox" id="tp-on" ${l.enabled ? 'checked' : ''} style="width:18px;height:18px"> Run TorquePlus at my workshop</label>
+      <div style="color:var(--faint);font-size:12.5px;margin-bottom:14px;max-width:620px">When this is on, a customer earns points whenever one of their invoices is marked paid. The invoice needs the customer's mobile number. Customers check their points at <b>garagepro.me/loyalty</b> with that number.</div>
+      <div style="background:var(--bg2);border-radius:12px;padding:14px;margin-bottom:14px"><b>Rates</b>
+        <div style="font-size:12.5px;color:var(--faint);margin:6px 0 10px">Garage Pro's suggested rates are filled in. Change them if you like — leave a value as it is to follow the programme's rates.</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
+          ${field('tp-earn', `Spend (${esc(cur)}) per 1 point`, x.earn, `Programme default: ${num(c.earn_rupees, 100)}`)}
+          ${field('tp-pv', `Value of 1 point (${esc(cur)})`, x.pv, `Programme default: ${num(c.point_value, 1)}`)}
+          ${field('tp-min', 'Minimum points to use', x.min, `Programme default: ${num(c.min_redeem, 0)}`)}
+          ${field('tp-max', 'Max % of an invoice payable with points', x.maxPct, `Programme default: ${num(c.max_redeem_pct, 50)}%`, 100)}</div>
+        <div style="font-size:12.5px;color:var(--faint);margin-top:10px">Tiers (set by Garage Pro): ${tiersOf().map(t => `<b>${esc(t.name)}</b> from ${t.min} pts${t.bonus ? ` (+${t.bonus}% bonus)` : ''}`).join(' · ')}</div></div>
+      <div style="margin-bottom:18px"><button class="add-btn" type="button" onclick="tpSaveSettings()">Save</button></div>
+      <b>Customers with points</b> <span style="color:var(--faint);font-size:12.5px">(${list.length})</span>
+      <div style="margin:8px 0"><input id="tp-q" type="search" placeholder="Search a name or number" value="${esc(T.q)}" oninput="tpSearch(this.value)" style="max-width:300px"></div>
+      <div id="tp-list">${rowsHtml(rows)}</div>
+      <div style="font-size:12px;color:var(--faint);margin-top:10px;max-width:640px">Points are credited when an invoice is marked paid from the invoice list, checkout or the invoice form. Payments recorded through a fleet statement are not credited. If an invoice is later cancelled or un-paid, adjust the customer's points by hand.</div>`);
+    const q = g('tp-q'); if (q && T.q) { q.focus(); q.setSelectionRange(T.q.length, T.q.length); }
+  }
+  function rowsHtml(rows) {
+    if (!rows.length) return `<div style="color:var(--faint);font-size:13px;padding:10px 0">No customers yet. They appear here after their first paid invoice.</div>`;
+    return `<table style="width:100%;font-size:13.5px;border-collapse:collapse"><thead><tr style="text-align:left;color:var(--faint);font-size:11.5px;text-transform:uppercase"><th style="padding:6px 4px">Customer</th><th>Tier</th><th style="text-align:right">Points</th><th style="text-align:right">Lifetime</th><th></th></tr></thead><tbody>${rows.map(r => `<tr style="border-top:1px solid var(--brd)">
+      <td style="padding:8px 4px"><b>${esc(r.name || '—')}</b><div style="font-size:12px;color:var(--faint)">${esc(r.phone || r.id)}${r.email ? ' · ' + esc(r.email) : ''}</div></td><td>${esc(tierFor(r.lifetime).name)}</td>
+      <td style="text-align:right;font-weight:700">${r.points.toLocaleString('en-IN')}</td><td style="text-align:right">${r.lifetime.toLocaleString('en-IN')}</td>
+      <td style="text-align:right;white-space:nowrap"><button class="mini-btn" onclick="tpHistory('${esc(r.id)}')">History</button> <button class="mini-btn" onclick="tpAdjust('${esc(r.id)}')">Adjust</button></td></tr>`).join('')}</tbody></table>`;
+  }
+  window.tpSearch = v => { T.q = v; const rows = (T.items || []).slice().sort((p, q) => q.points - p.points).filter(r => !v || (r.name + ' ' + r.phone).toLowerCase().includes(v.toLowerCase())).slice(0, 60); const el = g('tp-list'); if (el) el.innerHTML = rowsHtml(rows); };
+  window.tpRefresh = async function () { await load(true); drawCard(); showToast(T.app ? `Status: ${T.app.status}` : 'No application found yet', 'good'); };
+  window.tpSaveSettings = async function () {
+    const v = id => (g(id) || {}).value, c = T.cfg || DEF;
+    const s = S(); const prev = s.loyalty || {};
+    s.loyalty = { enabled: !!(g('tp-on') || {}).checked };
+    [['tp-earn', 'earn_rupees', 1, 1e7], ['tp-pv', 'point_value', 0, 1e5], ['tp-min', 'min_redeem', 0, 1e7], ['tp-max', 'max_redeem_pct', 0, 100]].forEach(([id, k, lo, hi]) => {
+      const n = Number(v(id)); if (isFinite(n) && v(id) !== '' && n !== num(c[k], NaN)) s.loyalty[k] = Math.min(hi, Math.max(lo, n));
+    });
+    try { await wsSaveSettings(); } catch (e) { s.loyalty = prev; return showToast('Save failed: ' + (e.message || e), 'bad'); }
+    audit('loyalty-settings', s.loyalty.enabled ? 'on' : 'off');
+    showToast(s.loyalty.enabled ? 'TorquePlus is on' : 'Saved — TorquePlus is off', 'good'); drawCard();
+  };
+  window.tpAdjust = async function (id) {
+    const r = cust(id); if (!r) return;
+    if (!(typeof isOwnerRole === 'function' && (isOwnerRole() || currentRole() === 'manager'))) return customAlert('Only an owner or manager can adjust points.', { title: 'TorquePlus' });
+    const d = await customPrompt(`Add or remove points for ${r.name || r.phone} (now ${r.points}). Use a minus sign to remove, e.g. -50.`, { title: 'Adjust points', placeholder: '+100 or -50', required: true });
+    if (d === null || d === undefined) return; const n = Math.trunc(Number(String(d).replace(/\s/g, '')));
+    if (!n || !isFinite(n)) return showToast('Enter a number such as 100 or -50', 'bad');
+    if (r.points + n < 0) return showToast(`They only have ${r.points} points`, 'bad');
+    const why = await customPrompt('Reason (shown to the customer in their history):', { title: 'Reason', initial: 'Adjustment', required: true }); if (why === null || why === undefined) return;
+    r.points += n; if (n > 0) r.lifetime += n; addHist(r, n, why || 'Adjustment');
+    audit('loyalty-adjust', `${r.phone} · ${n > 0 ? '+' : ''}${n} · ${why}`);
+    await persist(r, false); drawCard(); showToast('Points updated', 'good');
+  };
+  window.tpHistory = function (id) {
+    const r = cust(id); if (!r) return;
+    _openSubModal({ title: `${r.name || r.phone} · ${r.points} points`, size: '460px',
+      bodyHtml: (r.history || []).length ? (r.history || []).map(h => `<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--brd);font-size:13.5px"><span>${esc(h.note)}<div style="font-size:12px;color:var(--faint)">${esc(String(h.t).slice(0, 16))}</div></span><b style="color:${h.pts > 0 ? 'var(--teal)' : 'var(--txt)'}">${h.pts > 0 ? '+' : ''}${h.pts}</b></div>`).join('') : '<div style="color:var(--faint)">No history yet.</div>',
+      footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-save" onclick="closeSubModal()">Close</button>` });
+  };
+
+  const _rset = window.renderSettings;
+  if (typeof _rset === 'function') window.renderSettings = async function () { const r = await _rset.apply(this, arguments); try { await renderCard(); } catch (e) { console.warn('[torqueplus card]', e); } return r; };
+  const _ea = window.enterApp;
+  if (typeof _ea === 'function') window.enterApp = function () { const r = _ea.apply(this, arguments); setTimeout(() => load().catch(() => {}), 2500); return r; };
+  window.__gp16 = { load, credit, rates, tierFor, active, T, p10 };
 })();
 </script>
 <script src="../gp-plate.js"></script>
