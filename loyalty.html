@@ -94,9 +94,10 @@ function render() {
     <div class="f"><label for="pw">Password</label><input id="pw" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters" required></div>
     <button class="btn" ${S.busy ? 'disabled' : ''}>Create account</button>${errLine()}</form>
     <p style="margin:12px 0 0"><button class="link" onclick="reset()">Use a different number</button></p></div>`);
-  if (st === 'verify') return shell(`<h1>Verify your email</h1><p class="sub">We sent a link to <b>${esc(S.email)}</b>. Open it, then come back and tap the button below. Check your spam folder if you can't find it.</p>
-    <div class="card"><button class="btn" onclick="checkVerified()" ${S.busy ? 'disabled' : ''}>I've verified my email</button>${errLine()}
-    <p style="margin:12px 0 0"><button class="link" onclick="resend()">Send the email again</button> · <button class="link" onclick="reset()">Start over</button></p></div>`);
+  if (st === 'verify') return shell(`<h1>Enter your code</h1><p class="sub">We emailed a 6-digit code to <b>${esc(S.email)}</b>. It works for 10 minutes. Check your spam folder if you can't find it.</p>
+    <div class="card"><form onsubmit="return checkVerified(event)"><div class="f"><label for="vc">6-digit code</label><input id="vc" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" style="letter-spacing:8px;font-size:22px;text-align:center" required></div>
+    <button class="btn" ${S.busy ? 'disabled' : ''}>Verify</button>${errLine()}</form>
+    <p style="margin:12px 0 0"><button class="link" onclick="resend()">Send a new code</button> · <button class="link" onclick="reset()">Start over</button></p></div>`);
   if (st === 'results') return shell(`<h1>Your points</h1><p class="sub">Number ending ${esc(S.phone.slice(-4))}. Show this to your workshop when you want to use them.</p>${S.cards || ''}
     <p class="muted" style="text-align:center"><button class="link" onclick="reset()">Check another number</button></p>`);
 }
@@ -147,8 +148,8 @@ async function goCreate(e) {
   try {
     const c = await auth.createUserWithEmailAndPassword(S.email, pw);
     try { await c.user.updateProfile({ displayName: S.name }); } catch (_) {}
-    await c.user.sendEmailVerification();
-    S.busy = false; S.step = 'verify'; S.info = ''; render();
+    const sent = await sendCode();
+    S.busy = false; S.step = 'verify'; S.info = sent.ok ? '' : ''; S.err = sent.ok ? '' : "We couldn't send the code: " + sent.error + ' Tap “Send a new code” to try again.'; render();
   } catch (er) {
     S.busy = false;
     S.err = er.code === 'auth/email-already-in-use' ? 'An account with this email already exists. Sign in with it instead.' : er.code === 'auth/weak-password' ? 'Please choose a stronger password (at least 8 characters).' : (er.message || 'Could not create the account.');
@@ -162,24 +163,42 @@ async function goLogin(e) {
   try {
     await auth.signInWithEmailAndPassword(S.email, pw);
     S.busy = false;
-    if (!auth.currentUser.emailVerified) { try { await auth.currentUser.sendEmailVerification(); } catch (_) {} S.step = 'verify'; return render(), false; }
+    if (!auth.currentUser.emailVerified) { const sent = await sendCode(); if (sent.already) return await finish(), false; S.step = 'verify'; S.err = sent.ok ? '' : "We couldn't send the code: " + sent.error + ' Tap “Send a new code” to try again.'; return render(), false; }
     await finish();
   } catch (er) { S.busy = false; S.err = /invalid|wrong|credential|not-found/i.test(er.code || '') ? 'That password is not right.' : (er.message || 'Could not sign in.'); render(); }
   return false;
 }
-async function checkVerified() {
+const VERIFY_URL = 'https://email-relay-gilt.vercel.app/api/verify-code';
+// Our own 6-digit code by email (the relay checks it server-side) instead of Firebase's "click the link" email.
+async function codeCall(body) {
+  try {
+    const tok = await auth.currentUser.getIdToken();
+    const res = await fetch(VERIFY_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify(body) });
+    const j = await res.json().catch(() => ({}));
+    return res.ok && j.ok ? j : { ok: false, error: j.error || 'Something went wrong. Please try again.' };
+  } catch (_) { return { ok: false, error: 'Could not reach the server. Check your connection and try again.' }; }
+}
+async function sendCode() {
+  const j = await codeCall({ action: 'send' });
+  if (j.ok && j.already) { try { await auth.currentUser.getIdToken(true); await auth.currentUser.reload(); } catch (_) {} return { ok: true, already: true }; }
+  return j;
+}
+async function checkVerified(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  const code = (($('vc') || {}).value || '').replace(/\D/g, '');
+  if (code.length !== 6) { S.info = ''; S.err = 'Enter the 6-digit code from the email.'; render(); return false; }
   S.err = S.info = ''; S.busy = true; render();
-  try { await auth.currentUser.reload(); if (!auth.currentUser.emailVerified) { await auth.currentUser.getIdToken(true); } } catch (_) {}
-  S.busy = false;
-  if (!auth.currentUser || !auth.currentUser.emailVerified) { S.err = "We can't see the verification yet. Open the link in the email, then tap this button again."; return render(); }
-  try { await finish(); } catch (er) { S.err = er.message || 'Something went wrong.'; render(); }
+  const j = await codeCall({ action: 'verify', code });
+  if (!j.ok) { S.busy = false; S.err = j.error; render(); return false; }
+  try { await auth.currentUser.getIdToken(true); await auth.currentUser.reload(); await finish(); } catch (er) { S.busy = false; S.err = er.message || 'Something went wrong.'; render(); }
+  return false;
 }
 async function finish() {
   const u = auth.currentUser; await u.getIdToken(true);
   if (!(await isMember())) await db.collection('loyalty_members').doc(S.phone).collection('m').doc(u.uid).set({ uid: u.uid, eh: await sha(u.email), at: new Date().toISOString() });
   await showResults();
 }
-async function resend() { try { await auth.currentUser.sendEmailVerification(); S.err = ''; S.info = 'Sent. Check your inbox.'; } catch (er) { S.info = ''; S.err = er.code === 'auth/too-many-requests' ? 'Please wait a minute before asking again.' : (er.message || 'Could not send.'); } render(); }
+async function resend() { S.err = S.info = ''; const j = await sendCode(); if (j.ok) { S.info = 'A new code is on its way. Check your inbox and spam folder.'; } else { S.err = j.error; } render(); }
 async function forgot() { try { await auth.sendPasswordResetEmail(S.email); S.err = ''; S.info = 'A reset link is on its way to your email.'; } catch (er) { S.info = ''; S.err = er.message || 'Could not send.'; } render(); }
 function signOut() { auth.signOut().then(() => { S.step = 'phone'; S.err = S.info = ''; render(); }); }
 function reset() { S.step = 'phone'; S.err = S.info = ''; S.phone = ''; try { sessionStorage.removeItem('tp_phone'); } catch (_) {} render(); }
@@ -199,7 +218,7 @@ function card(a, w) {
   const cur = a.currency || '₹', pv = Number(a.point_value) || 1, pts = Number(a.points) || 0, tiers = (a.tiers || []).slice().sort((x, y) => x.min - y.min);
   const lf = Number(a.lifetime) || 0, next = tiers.find(t => t.min > lf);
   const hist = (a.history || []).slice(0, 8);
-  return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><b style="font-size:16px">${esc(a.ws_name || w.ws_name)}</b><div class="tpid">${esc(a.tp_id || w.tp_id || '')}</div></div>${a.tier ? `<span class="tier">${esc(a.tier)}</span>` : ''}</div>
+  return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><b style="font-size:16px">${esc(a.ws_name || w.ws_name)}</b><div class="tpid">${esc(a.tp_id || w.tp_id || '')}</div>${a.tp_username ? `<div class="muted" style="margin-top:6px;font-size:12.5px">Your TorquePlus username: <b style="font-family:monospace;color:var(--text)">${esc(String(a.tp_username).toUpperCase())}</b>. Give it to any TorquePlus workshop and they can fill in your details and cars.</div>` : ''}</div>${a.tier ? `<span class="tier">${esc(a.tier)}</span>` : ''}</div>
     <div style="margin:16px 0 2px"><span class="pts">${pts.toLocaleString('en-IN')}</span> <span class="muted">points</span></div>
     <div class="muted">Worth ${esc(cur)}${(pts * pv).toLocaleString('en-IN')} off your next invoice${a.min_redeem && pts < a.min_redeem ? ` · you can use points from ${a.min_redeem}` : ''}</div>
     ${next ? `<div class="bar"><i style="width:${Math.min(100, Math.round(lf / next.min * 100))}%"></i></div><div class="muted">${(next.min - lf).toLocaleString('en-IN')} more points to reach ${esc(next.name)}</div>` : ''}
