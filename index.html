@@ -3270,7 +3270,7 @@ function tpMakeId(name) {
 }
 async function tpDecide(uid, what) {
   const a = TP.apps.find(x => x.uid === uid); if (!a) return;
-  const upd = { decided_at: new Date().toISOString(), decided_by: (fbUser && fbUser.email) || '' };
+  const upd = { decided_at: new Date().toISOString(), decided_by: (currentUser && currentUser.email) || '' };
   if (what === 'approve') {
     const okA = await customConfirm({ title: 'Approve workshop', body: `Approve ${a.workshop_name}? They will get TorquePlus ID ${a.tp_id || tpMakeId(a.workshop_name)} and can switch the programme on.`, okText: 'Approve' });
     if (!okA) return;
