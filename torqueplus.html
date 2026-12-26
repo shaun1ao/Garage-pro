@@ -1,0 +1,195 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Garage Pro. All rights reserved. No copying, modification, distribution or reuse without written permission. -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TorquePlus loyalty programme · Garage Pro</title>
+<meta name="description" content="TorquePlus is Garage Pro's loyalty programme for workshops: customers earn points on every paid invoice and use them on their next visit. Apply for your workshop." />
+<link href="fonts/fonts.css" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f4f6f7; --bg2:#eaeef0; --surf:#ffffff; --border:#dce3e6; --brd:#dce3e6; --brd2:#c4cdd2;
+    --text:#1b2a31; --txt:#1b2a31; --dim:#46575f; --faint:#6d7d85;
+    --acc:#1b2a31; --acc2:#1b2a31; --onacc:#ffffff; --teal:#157a5b; --red:#bf3a2e;
+    --fd:'Plus Jakarta Sans','Segoe UI',system-ui,sans-serif; --fb:'Plus Jakarta Sans','Segoe UI',system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--fb);-webkit-font-smoothing:antialiased}
+  a{color:var(--text)}
+  .top{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--border);background:var(--surf)}
+  .brand{display:flex;align-items:center;gap:10px;color:var(--text);text-decoration:none;font:700 15px var(--fd)}
+  .logo{width:32px;height:32px;border-radius:9px;background:var(--text);display:grid;place-items:center}
+  .wrap{max-width:860px;margin:0 auto;padding:34px 18px 70px}
+  .eyebrow{font:700 12px var(--fb);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);margin:0 0 8px}
+  h1{font:800 clamp(28px,6vw,42px)/1.1 var(--fd);margin:0 0 12px;letter-spacing:-.02em}
+  h2{font:800 22px var(--fd);margin:0 0 6px}
+  .lead{font-size:16.5px;line-height:1.65;color:var(--dim);max-width:640px;margin:0 0 22px}
+  .sec{margin-top:40px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+  .card{background:var(--surf);border:1px solid var(--border);border-radius:14px;padding:18px}
+  .step{font:800 12px var(--fb);color:var(--faint);letter-spacing:.06em}
+  .big{font:800 26px var(--fd);margin:6px 0 4px}
+  .muted{color:var(--faint);font-size:13.5px;line-height:1.55}
+  table{width:100%;border-collapse:collapse;font-size:14.5px}
+  th{text-align:left;color:var(--faint);font:600 11.5px var(--fb);text-transform:uppercase;letter-spacing:.06em;padding:9px 8px;border-bottom:1px solid var(--border)}
+  td{padding:12px 8px;border-bottom:1px solid var(--border)}
+  tr:last-child td{border-bottom:0}
+  ul.ticks{list-style:none;margin:0;padding:0}
+  ul.ticks li{padding:7px 0 7px 26px;position:relative;font-size:14.5px;line-height:1.5}
+  ul.ticks li::before{content:'';position:absolute;left:3px;top:11px;width:12px;height:7px;border-left:2px solid var(--teal);border-bottom:2px solid var(--teal);transform:rotate(-45deg)}
+  details{border-bottom:1px solid var(--border);padding:12px 0}
+  summary{cursor:pointer;font-weight:700;font-size:15px}
+  details p{margin:8px 0 0;color:var(--dim);font-size:14.5px;line-height:1.6}
+  label{display:block;font:700 12.5px var(--fb);margin:0 0 5px;color:var(--dim)}
+  input,select,textarea{width:100%;padding:11px 12px;border:1px solid var(--brd2);border-radius:10px;background:var(--surf);color:var(--text);font:inherit;font-size:15px}
+  textarea{resize:vertical;min-height:80px}
+  input:focus,select:focus,textarea:focus{outline:2px solid var(--text);outline-offset:1px}
+  .f{margin-bottom:14px}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:560px){.two{grid-template-columns:1fr}}
+  .btn{display:inline-block;border:0;cursor:pointer;background:var(--text);color:var(--onacc);font:800 15px var(--fd);padding:13px 22px;border-radius:11px;text-decoration:none}
+  .btn:disabled{opacity:.55;cursor:default}
+  .btn.ghost{background:transparent;color:var(--text);border:1px solid var(--brd2)}
+  .link{background:none;border:0;padding:0;color:var(--dim);text-decoration:underline;cursor:pointer;font:inherit;font-size:13.5px}
+  .pill{display:inline-block;padding:4px 12px;border-radius:100px;font:700 12.5px var(--fb);background:var(--bg2);border:1px solid var(--border)}
+  .pill.ok{background:rgba(21,122,91,.12);color:var(--teal);border-color:rgba(21,122,91,.3)}
+  .pill.bad{background:rgba(191,58,46,.1);color:var(--red);border-color:rgba(191,58,46,.3)}
+  .err{color:var(--red);font-size:13.5px;margin:8px 0 0;min-height:18px}
+  .tpid{font:800 22px 'IBM Plex Mono',ui-monospace,Menlo,monospace;letter-spacing:.04em}
+  footer{padding:22px;text-align:center;color:var(--faint);font-size:12.5px}
+  .skeleton{height:120px;border-radius:14px;background:linear-gradient(90deg,var(--bg2),var(--surf),var(--bg2));background-size:200% 100%;animation:sh 1.2s infinite}
+  @keyframes sh{to{background-position:-200% 0}}
+</style>
+</head>
+<body>
+<div class="top"><a class="brand" href="/"><span class="logo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17v3h3l5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2-2 2.3-2.3z"/></svg></span>Garage Pro</a><a class="link" href="/">← Back to garagepro.me</a></div>
+<div class="wrap" id="app"><div class="skeleton"></div></div>
+<footer>&copy; 2026 Garage Pro. All rights reserved. · <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a></footer>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script>
+firebase.initializeApp({ apiKey: "AIzaSyA1PzbhboU9Qdlpqs5cbLR3hsvFpWXCI54", authDomain: "garagepro26.firebaseapp.com", projectId: "garagepro26",
+  storageBucket: "garagepro26.firebasestorage.app", messagingSenderId: "605094681607", appId: "1:605094681607:web:095fbfb8ff0446faaedea2" });
+const db = firebase.firestore(), auth = firebase.auth();
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// What the programme looks like if the admin has not saved anything yet. The admin panel (TorquePlus tab) overrides every field.
+const DEFAULTS = {
+  open: true, tagline: 'Reward the customers who keep coming back',
+  intro: "TorquePlus is Garage Pro's loyalty programme. Your customers earn points every time they pay an invoice and use them as a discount on a future visit. They check their balance with just their mobile number.",
+  earn_rupees: 100, point_value: 1, min_redeem: 100, max_redeem_pct: 50,
+  tiers: [{ name: 'Silver', min: 0, bonus: 0 }, { name: 'Gold', min: 1000, bonus: 10 }, { name: 'Platinum', min: 3000, bonus: 20 }],
+  perks: ['Points are added automatically when an invoice is marked paid', 'Customers see their balance and history with their mobile number', 'Points are used as a discount on an invoice, by your front desk', 'You decide when to switch it on or off, and can adjust any balance'],
+  requirements: ['An active Garage Pro workshop account', 'Customers billed through Garage Pro invoices, with a mobile number on file'],
+  faqs: [{ q: 'How do I get started?', a: 'Sign in below, fill in the application and submit it. When it is approved your workshop gets a unique TorquePlus ID, and you switch the programme on in the app under Settings → Loyalty.' },
+         { q: 'Can I stop at any time?', a: 'Yes. You can switch TorquePlus off in your settings whenever you like.' }]
+};
+let CFG = DEFAULTS, USER = null, APP = null, appLoaded = false, cfgLoaded = false, authReady = false, msg = '';
+const cfgOf = d => Object.assign({}, DEFAULTS, d || {});
+const num = (v, d) => { const n = Number(v); return isFinite(n) ? n : d; };
+
+db.collection('siteConfig').doc('torqueplus').onSnapshot(s => { CFG = cfgOf(s.exists ? s.data() : null); cfgLoaded = true; draw(); }, () => { cfgLoaded = true; draw(); });
+auth.onAuthStateChanged(async u => {
+  USER = u; authReady = true; APP = null; appLoaded = false;
+  if (u) {
+    try { const s = await db.collection('loyalty_applications').doc(u.uid).get(); APP = s.exists ? s.data() : null; } catch (e) { msg = 'Could not check your application: ' + (e.message || e); }
+    try { const p = await db.collection('users').doc(u.uid).get(); window.PROFILE = p.exists ? p.data() : {}; } catch (e) { window.PROFILE = {}; }
+  }
+  appLoaded = true; draw();
+});
+
+function programmeHtml() {
+  const c = CFG, earn = num(c.earn_rupees, 100), pv = num(c.point_value, 1);
+  const tiers = (c.tiers || []).filter(t => t && t.name);
+  return `
+    <p class="eyebrow">Loyalty programme</p>
+    <h1>TorquePlus</h1>
+    <p class="lead"><b style="color:var(--text)">${esc(c.tagline)}</b><br>${esc(c.intro)}</p>
+    <div class="grid">
+      <div class="card"><div class="step">1 · EARN</div><div class="big">1 point per ${earn}</div><div class="muted">Customers earn 1 point for every ${earn} spent on a paid invoice (in your workshop's currency). Higher tiers earn bonus points.</div></div>
+      <div class="card"><div class="step">2 · COLLECT</div><div class="big">${tiers.length} tier${tiers.length === 1 ? '' : 's'}</div><div class="muted">Lifetime points move a customer up the tiers${tiers.length ? ': ' + tiers.map(t => esc(t.name)).join(', ') : ''}.</div></div>
+      <div class="card"><div class="step">3 · REDEEM</div><div class="big">1 point = ${pv}</div><div class="muted">Each point is worth ${pv} off a future invoice${num(c.min_redeem, 0) ? ', from ' + num(c.min_redeem, 0) + ' points' : ''}${num(c.max_redeem_pct, 0) ? ', up to ' + num(c.max_redeem_pct, 0) + '% of the invoice' : ''}.</div></div>
+    </div>
+    ${tiers.length ? `<div class="sec"><h2>Tiers</h2><div class="card" style="padding:6px 14px"><table><thead><tr><th>Tier</th><th>Lifetime points</th><th>Bonus points on every invoice</th></tr></thead><tbody>
+      ${tiers.map(t => `<tr><td><b>${esc(t.name)}</b></td><td>${num(t.min, 0).toLocaleString('en-IN')}+</td><td>${num(t.bonus, 0) ? '+' + num(t.bonus, 0) + '%' : '—'}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+    ${(c.perks || []).length ? `<div class="sec"><h2>What your workshop gets</h2><div class="card"><ul class="ticks">${c.perks.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div></div>` : ''}
+    ${(c.requirements || []).length ? `<div class="sec"><h2>Requirements</h2><div class="card"><ul class="ticks">${c.requirements.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div></div>` : ''}
+    ${(c.faqs || []).length ? `<div class="sec"><h2>Questions</h2>${c.faqs.filter(f => f && f.q).map(f => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}</div>` : ''}`;
+}
+
+function applySection() {
+  if (!authReady || !appLoaded) return `<div class="sec"><div class="skeleton"></div></div>`;
+  if (!USER) return `<div class="sec" id="apply"><h2>Apply for your workshop</h2><p class="muted" style="margin-bottom:14px">Sign in with your Garage Pro account to apply. No account yet? <a href="/">Create one on garagepro.me</a> first, then come back here.</p>
+    <div class="card" style="max-width:420px"><form onsubmit="return doLogin(event)">
+      <div class="f"><label for="li-e">Email</label><input id="li-e" type="email" autocomplete="username" required></div>
+      <div class="f"><label for="li-p">Password</label><input id="li-p" type="password" autocomplete="current-password" required></div>
+      <button class="btn" id="li-b" type="submit">Sign in</button> <button class="link" type="button" onclick="doReset()" style="margin-left:10px">Forgot password?</button>
+      <div class="err" id="li-err"></div></form>
+      <div style="display:flex;align-items:center;gap:10px;margin:6px 0 14px;color:var(--faint);font-size:12.5px"><span style="flex:1;height:1px;background:var(--border)"></span>or<span style="flex:1;height:1px;background:var(--border)"></span></div>
+      <button class="btn ghost" id="g-b" type="button" onclick="doGoogle()" style="width:100%;display:flex;align-items:center;justify-content:center;gap:10px"><svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>Continue with Google</button>
+      <p class="muted" style="margin:12px 0 0">Use the same Google account you use for Garage Pro, so your application is linked to your workshop.</p></div></div>`;
+  const who = `<div class="muted" style="margin-bottom:12px">Signed in as <b>${esc(USER.email || '')}</b> · <button class="link" onclick="auth.signOut()">Sign out</button></div>`;
+  if (APP && APP.status === 'approved') return `<div class="sec" id="apply"><h2>Your application</h2>${who}<div class="card"><span class="pill ok">Approved</span>
+    <p style="margin:14px 0 4px" class="muted">Your workshop's TorquePlus ID</p><div class="tpid">${esc(APP.tp_id || '')}</div>
+    <p class="muted" style="margin-top:14px">To start, open the Garage Pro app, go to <b>Settings → Loyalty</b>, and switch TorquePlus on. Customers can then look up their points at <a href="loyalty.html">garagepro.me/loyalty</a>.</p>
+    <a class="btn" href="app/" style="margin-top:6px">Open the app</a></div></div>`;
+  if (APP && APP.status === 'pending') return `<div class="sec" id="apply"><h2>Your application</h2>${who}<div class="card"><span class="pill">Waiting for review</span>
+    <p class="muted" style="margin-top:12px">We received your application for <b>${esc(APP.workshop_name)}</b> and will review it. When it is approved your TorquePlus ID will appear here and the Loyalty section in your app settings will unlock. You can come back to this page at any time to check.</p></div></div>`;
+  if (!CFG.open) return `<div class="sec" id="apply"><h2>Apply for your workshop</h2>${who}<div class="card"><span class="pill">Applications closed</span><p class="muted" style="margin-top:12px">TorquePlus is not taking new applications right now. Please check back later.</p></div></div>`;
+  const p = window.PROFILE || {}, rej = APP && APP.status === 'rejected', v = (APP || {});
+  const nm = v.workshop_name || p.workshop_name || p.garageName || p.garage || '', who2 = v.contact_name || p.name || p.fullName || USER.displayName || '';
+  return `<div class="sec" id="apply"><h2>Apply for your workshop</h2>${who}
+    ${rej ? `<div class="card" style="margin-bottom:12px"><span class="pill bad">Not approved</span><p class="muted" style="margin:10px 0 0">${APP.admin_note ? esc(APP.admin_note) : 'Your last application was not approved.'} You can update your details and apply again.</p></div>` : ''}
+    <div class="card"><form onsubmit="return doApply(event)">
+      <div class="two"><div class="f"><label for="ap-n">Workshop name</label><input id="ap-n" required maxlength="80" value="${esc(nm)}"></div>
+        <div class="f"><label for="ap-c">Contact person</label><input id="ap-c" required maxlength="80" value="${esc(who2)}"></div></div>
+      <div class="two"><div class="f"><label for="ap-p">Mobile number</label><input id="ap-p" type="tel" required maxlength="20" value="${esc(v.phone || p.phone || '')}"></div>
+        <div class="f"><label for="ap-e">Email</label><input id="ap-e" type="email" required maxlength="120" value="${esc(v.email || USER.email || '')}"></div></div>
+      <div class="two"><div class="f"><label for="ap-city">City</label><input id="ap-city" maxlength="60" value="${esc(v.city || p.city || '')}"></div>
+        <div class="f"><label for="ap-co">Country</label><select id="ap-co">${['India', 'United Arab Emirates', 'Pakistan', 'Qatar', 'Other'].map(c => `<option${(v.country || 'India') === c ? ' selected' : ''}>${c}</option>`).join('')}</select></div></div>
+      <div class="two"><div class="f"><label for="ap-j">Jobs per month (roughly)</label><select id="ap-j">${['Under 30', '30–100', '100–300', 'Over 300'].map(c => `<option${v.monthly_jobs === c ? ' selected' : ''}>${c}</option>`).join('')}</select></div>
+        <div class="f"><label for="ap-w">Website (optional)</label><input id="ap-w" maxlength="160" value="${esc(v.website || '')}"></div></div>
+      <div class="f"><label for="ap-no">Anything we should know? (optional)</label><textarea id="ap-no" maxlength="600">${esc(v.notes || '')}</textarea></div>
+      <label style="display:flex;gap:9px;align-items:flex-start;font-weight:500;color:var(--dim);margin-bottom:16px"><input id="ap-ag" type="checkbox" required style="width:18px;height:18px;margin-top:2px"> <span>I confirm these details are correct and I am authorised to apply for this workshop. I have read the <a href="terms.html">Terms</a> and <a href="privacy.html">Privacy Policy</a>.</span></label>
+      <button class="btn" id="ap-b" type="submit">Submit application</button><div class="err" id="ap-err">${esc(msg)}</div></form></div></div>`;
+}
+
+function draw() {
+  if (!cfgLoaded) return;
+  const keep = ['li-e', 'li-p'].map(id => [id, ($(id) || {}).value]);
+  $('app').innerHTML = programmeHtml() + applySection();
+  keep.forEach(([id, v]) => { if (v && $(id)) $(id).value = v; });
+}
+async function doLogin(e) {
+  e.preventDefault(); $('li-b').disabled = true; $('li-err').textContent = '';
+  try { await auth.signInWithEmailAndPassword($('li-e').value.trim(), $('li-p').value); }
+  catch (er) { $('li-err').textContent = /invalid|wrong|not-found|credential/i.test(er.code || '') ? 'That email or password is not right.' : (er.message || 'Could not sign in.'); $('li-b').disabled = false; }
+  return false;
+}
+async function doGoogle() {
+  const b = $('g-b'), er = $('li-err'); b.disabled = true; er.textContent = '';
+  try { await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); }
+  catch (e) { b.disabled = false; er.style.color = ''; er.textContent = /popup-closed|cancelled/i.test(e.code || '') ? '' : /popup-blocked/i.test(e.code || '') ? 'Your browser blocked the Google window. Allow pop-ups for this site and try again.' : (e.message || 'Could not sign in with Google.'); }
+}
+async function doReset() {
+  const em = ($('li-e') || {}).value; if (!em) return ($('li-err').textContent = 'Type your email above first, then tap Forgot password.');
+  try { await auth.sendPasswordResetEmail(em.trim()); $('li-err').style.color = 'var(--teal)'; $('li-err').textContent = 'If that email has an account, a reset link is on its way.'; }
+  catch (er) { $('li-err').textContent = er.message || 'Could not send the reset email.'; }
+}
+async function doApply(e) {
+  e.preventDefault(); if (!USER) return false;
+  const b = $('ap-b'); b.disabled = true; $('ap-err').textContent = '';
+  const v = id => ($(id).value || '').trim();
+  const doc = { uid: USER.uid, workshop_name: v('ap-n'), contact_name: v('ap-c'), phone: v('ap-p'), email: v('ap-e'), city: v('ap-city'), country: v('ap-co'),
+    monthly_jobs: v('ap-j'), website: v('ap-w'), notes: v('ap-no'), agreed: true, status: 'pending', applied_at: new Date().toISOString() };
+  try { await db.collection('loyalty_applications').doc(USER.uid).set(doc); APP = doc; msg = ''; draw(); window.scrollTo({ top: $('apply').offsetTop - 20, behavior: 'smooth' }); }
+  catch (er) { $('ap-err').textContent = er.code === 'permission-denied' ? 'Could not submit. Please check every field is filled in and try again.' : (er.message || 'Could not submit.'); b.disabled = false; }
+  return false;
+}
+</script>
+</body>
+</html>
