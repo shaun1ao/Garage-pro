@@ -3272,10 +3272,11 @@ async function tpDecide(uid, what) {
   const a = TP.apps.find(x => x.uid === uid); if (!a) return;
   const upd = { decided_at: new Date().toISOString(), decided_by: (fbUser && fbUser.email) || '' };
   if (what === 'approve') {
-    if (!confirm(`Approve ${a.workshop_name}? They will get TorquePlus ID ${a.tp_id || tpMakeId(a.workshop_name)} and can switch the programme on.`)) return;
+    const okA = await customConfirm({ title: 'Approve workshop', body: `Approve ${a.workshop_name}? They will get TorquePlus ID ${a.tp_id || tpMakeId(a.workshop_name)} and can switch the programme on.`, okText: 'Approve' });
+    if (!okA) return;
     upd.status = 'approved'; upd.tp_id = a.tp_id || tpMakeId(a.workshop_name); upd.admin_note = '';
   } else {
-    const note = prompt(a.status === 'approved' ? `Revoke ${a.workshop_name}? Their customers will stop seeing points. Optional note for the workshop:` : 'Optional note shown to the workshop (e.g. what to fix):', '');
+    const note = await customPrompt({ title: a.status === 'approved' ? 'Revoke approval' : 'Reject application', body: a.status === 'approved' ? `Revoke ${a.workshop_name}? Their customers will stop seeing points. Optional note for the workshop:` : 'Optional note shown to the workshop (e.g. what to fix):', defaultValue: '', okText: a.status === 'approved' ? 'Revoke' : 'Reject' });
     if (note === null) return;
     upd.status = 'rejected'; upd.admin_note = String(note).slice(0, 300);
   }
@@ -3283,7 +3284,8 @@ async function tpDecide(uid, what) {
     await fbDb.collection('loyalty_applications').doc(uid).update(upd);
     try { auditLog('torqueplus_' + what, a.workshop_name, upd.tp_id || a.tp_id || ''); } catch (_) {}
     Object.assign(a, upd); renderTorqueTab();
-  } catch (e) { alert('Could not save: ' + (e.message || e)); }
+    showToast(what === 'approve' ? `Approved · ${upd.tp_id}` : 'Updated', 'good');
+  } catch (e) { showToast('Could not save: ' + (e.message || e), 'bad'); }
 }
 async function tpSaveCfg() {
   const v = id => (document.getElementById(id).value || '').trim(), num = (id, d) => { const x = Number(v(id)); return isFinite(x) && v(id) !== '' ? x : d; };
