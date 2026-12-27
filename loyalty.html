@@ -71,7 +71,20 @@ function render() {
   const st = S.step;
   if (st === 'phone') return shell(`<h1>Check your points</h1><p class="sub">Enter the mobile number you give your workshop. We'll find your TorquePlus points.</p>
     <div class="card"><form onsubmit="return goPhone(event)"><div class="f"><label for="ph">Mobile number</label><input id="ph" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 98765 43210" value="${esc(S.phone)}" required></div>
-    <button class="btn" ${S.busy ? 'disabled' : ''}>Continue</button>${errLine()}</form></div>`);
+    <button class="btn" ${S.busy ? 'disabled' : ''}>Continue</button>${errLine()}</form>
+    <div style="display:flex;align-items:center;gap:10px;margin:14px 0;color:var(--faint);font-size:12.5px"><span style="flex:1;height:1px;background:var(--border)"></span>already have an account?<span style="flex:1;height:1px;background:var(--border)"></span></div>
+    <button class="btn" type="button" onclick="S.step='signin';S.err=S.info='';render()" ${S.busy ? 'disabled' : ''} style="background:transparent;color:var(--text);border:1px solid var(--brd2)">Sign in</button></div>`);
+  if (st === 'signin') return shell(`<h1>Sign in</h1><p class="sub">Use the email and password (or Google account) you made your TorquePlus account with.</p>
+    <div class="card"><form onsubmit="return goSignIn(event)"><div class="f"><label for="em">Email</label><input id="em" type="email" autocomplete="email" value="${esc(S.email)}" required></div>
+    <div class="f"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required></div>
+    <button class="btn" ${S.busy ? 'disabled' : ''}>Sign in</button>${errLine()}</form>
+    <div style="display:flex;align-items:center;gap:10px;margin:14px 0;color:var(--faint);font-size:12.5px"><span style="flex:1;height:1px;background:var(--border)"></span>or<span style="flex:1;height:1px;background:var(--border)"></span></div>
+    <button class="btn" type="button" onclick="signInGoogle()" ${S.busy ? 'disabled' : ''} style="background:#fff;color:var(--text);border:1px solid var(--brd2);display:flex;align-items:center;justify-content:center;gap:10px"><svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg> Continue with Google</button>
+    <p style="margin:12px 0 0"><button class="link" onclick="forgotSI()">Forgot password?</button> · <button class="link" onclick="reset()">New here? Check my points</button></p></div>`);
+  if (st === 'phone2') return shell(`<h1>One more thing</h1><p class="sub">Enter the mobile number you give your workshop, once, so we can link it to <b>${esc(S.email)}</b>. After that you'll just sign in.</p>
+    <div class="card"><form onsubmit="return goPhone2(event)"><div class="f"><label for="ph">Mobile number</label><input id="ph" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 98765 43210" required></div>
+    <button class="btn" ${S.busy ? 'disabled' : ''}>Continue</button>${errLine()}</form>
+    <p style="margin:12px 0 0"><button class="link" onclick="signOut()">Sign out</button></p></div>`);
   if (st === 'email') {
     const on = S.ws.some(w => w.has_email);
     return shell(`<h1>${on ? 'Confirm your email' : 'Add your email'}</h1><p class="sub">${on ? 'Your workshop has an email address saved for this number. Enter it to continue.' : "Your workshop doesn't have an email address for this number yet. Enter the one you'd like to use. We'll ask you to verify it."}</p>
@@ -143,6 +156,54 @@ async function goGoogle() {
     S.email = em; S.eh = eh; await finish();
   } catch (er) { S.busy = false; S.err = /popup-closed|cancelled/i.test(er.code || '') ? '' : /popup-blocked/i.test(er.code || '') ? 'Your browser blocked the Google window. Allow pop-ups and try again.' : (er.message || 'Could not sign in with Google.'); render(); }
 }
+// ── Returning customers: sign in directly (email + password, or Google) — no phone / email re-entry. The phones linked to this
+// account are remembered in tp_links/{uid}; accounts made before that existed are asked for their number once.
+async function myPhones() { try { const d = await db.collection('tp_links').doc(auth.currentUser.uid).get(); return d.exists ? (d.data().phones || []).filter(x => /^\d{10}$/.test(x)) : []; } catch (_) { return []; } }
+async function afterSignIn() {
+  const u = auth.currentUser;
+  if (!u.emailVerified) { const sent = await sendCode(); S.email = (u.email || '').toLowerCase(); S.step = 'verify'; S.busy = false; S.err = sent.ok ? '' : "We couldn't send the code: " + sent.error + ' Tap “Send a new code” to try again.'; return render(); }
+  S.email = (u.email || '').toLowerCase(); S.eh = await sha(S.email);
+  const ph = await myPhones();
+  if (!ph.length) { S.step = 'phone2'; S.busy = false; return render(); }
+  await showAll(ph);
+}
+async function goSignIn(e) {
+  e.preventDefault(); S.err = S.info = ''; S.email = $('em').value.trim().toLowerCase(); const pw = $('pw').value; S.busy = true; render();
+  try { await auth.signInWithEmailAndPassword(S.email, pw); await afterSignIn(); }
+  catch (er) { S.busy = false; S.err = /invalid|wrong|credential|not-found/i.test(er.code || '') ? 'That email or password is not right. If you signed up with Google, use “Continue with Google”.' : (er.message || 'Could not sign in.'); render(); }
+  return false;
+}
+async function signInGoogle() {
+  S.err = S.info = ''; S.busy = true; render();
+  try {
+    const c = await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()), u = c.user || auth.currentUser;
+    if (!u.emailVerified) { await auth.signOut(); throw Object.assign(new Error('Your Google email is not verified.'), { code: 'tp/unverified' }); }
+    await afterSignIn();
+  } catch (er) { S.busy = false; S.err = /popup-closed|cancelled/i.test(er.code || '') ? '' : /popup-blocked/i.test(er.code || '') ? 'Your browser blocked the Google window. Allow pop-ups and try again.' : (er.message || 'Could not sign in with Google.'); render(); }
+}
+async function goPhone2(e) {
+  e.preventDefault(); S.err = S.info = ''; const p = phone10($('ph').value);
+  if (p.length !== 10) { S.err = 'Please enter a 10-digit mobile number.'; return render(), false; }
+  S.phone = p; S.busy = true; render();
+  try { await lookup(); } catch (er) { S.busy = false; S.err = 'Could not look that up. ' + (er.message || ''); render(); return false; }
+  if (!S.ws.length) { S.busy = false; S.err = "We couldn't find any TorquePlus points for this number yet. Points appear after you pay an invoice at a workshop that offers TorquePlus."; return render(), false; }
+  if (S.ws.some(w => w.has_email) && !S.ws.some(w => w.has_email && w.eh === S.eh)) { S.busy = false; S.err = "The email on this account doesn't match the one your workshop has on file for that number. Sign out and use the email you gave them, or ask the workshop to update it."; return render(), false; }
+  try { await finish(); } catch (er) { S.busy = false; S.err = er.message || 'Could not link that number.'; render(); }
+  return false;
+}
+async function forgotSI() { const em = ($('em') && $('em').value.trim().toLowerCase()) || S.email; if (!em) { S.err = 'Type your email above first.'; return render(); } S.email = em; await forgot(); S.step = 'signin'; render(); }
+async function showAll(phones) {
+  S.cards = ''; let blocked = 0;
+  for (const p of phones) {
+    S.phone = p; try { await lookup(); } catch (_) { continue; }
+    for (const w of S.ws) {
+      try { const sn = await db.collection('loyalty_accounts').doc(w.ws + '_' + p).get(); if (sn.exists) S.cards += card(sn.data(), w); } catch (e) { blocked++; }
+    }
+  }
+  if (!S.cards) S.cards = `<div class="card"><p class="muted" style="margin:0">${blocked ? "We couldn't show your points: the email on your account doesn't match the one these workshops have on file." : 'No points yet on this account. They appear after you pay an invoice at a workshop that offers TorquePlus.'}</p></div>`;
+  else if (blocked) S.cards += `<p class="muted">Some workshops are not shown because the email on your account doesn't match the one they have on file.</p>`;
+  S.step = 'results'; S.busy = false; render();
+}
 async function goCreate(e) {
   e.preventDefault(); S.err = ''; S.name = $('nm').value.trim(); const pw = $('pw').value; S.busy = true; render();
   try {
@@ -196,6 +257,7 @@ async function checkVerified(e) {
 async function finish() {
   const u = auth.currentUser; await u.getIdToken(true);
   if (!(await isMember())) await db.collection('loyalty_members').doc(S.phone).collection('m').doc(u.uid).set({ uid: u.uid, eh: await sha(u.email), at: new Date().toISOString() });
+  try { const prev = await myPhones(); await db.collection('tp_links').doc(u.uid).set({ phones: [...new Set([...prev, S.phone])].slice(0, 10), at: new Date().toISOString() }); } catch (_) {}   // remember this number so next time is just "Sign in"
   await showResults();
 }
 async function resend() { S.err = S.info = ''; const j = await sendCode(); if (j.ok) { S.info = 'A new code is on its way. Check your inbox and spam folder.'; } else { S.err = j.error; } render(); }
@@ -224,7 +286,10 @@ function card(a, w) {
     ${next ? `<div class="bar"><i style="width:${Math.min(100, Math.round(lf / next.min * 100))}%"></i></div><div class="muted">${(next.min - lf).toLocaleString('en-IN')} more points to reach ${esc(next.name)}</div>` : ''}
     ${hist.length ? `<div style="margin-top:14px">${hist.map(h => `<div class="row"><span>${esc(h.note || (h.pts > 0 ? 'Points earned' : 'Points used'))}<br><span class="muted" style="font-size:12px">${esc(String(h.t || '').slice(0, 10))}</span></span><b style="color:${h.pts > 0 ? 'var(--teal)' : 'var(--text)'}">${h.pts > 0 ? '+' : ''}${Number(h.pts).toLocaleString('en-IN')}</b></div>`).join('')}</div>` : ''}</div>`;
 }
-auth.onAuthStateChanged(() => { if (S.step === 'phone' || S.step === 'results') render(); else $('who').innerHTML = auth.currentUser ? esc(auth.currentUser.email || '') : ''; });
+let _autoTried = false;
+auth.onAuthStateChanged(u => {
+  if (u && u.emailVerified && !_autoTried && S.step === 'phone' && !S.busy) { _autoTried = true; myPhones().then(ph => { if (ph.length && S.step === 'phone') { S.email = (u.email || '').toLowerCase(); sha(S.email).then(h => { S.eh = h; showAll(ph); }); } }); }
+  if (S.step === 'phone' || S.step === 'results') render(); else $('who').innerHTML = auth.currentUser ? esc(auth.currentUser.email || '') : ''; });
 render();
 </script>
 </body>
