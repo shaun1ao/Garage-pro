@@ -1,0 +1,81 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Garage Pro. All rights reserved. No copying, modification, distribution or reuse without written permission. -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Delete your Garage Pro account</title>
+<meta name="description" content="How to delete your Garage Pro account and data, in the app or on this page." />
+<meta name="robots" content="index,follow" />
+<style>
+  :root{--bg:#0a0e14;--surf:#141b26;--brd:rgba(255,255,255,.12);--txt:#eef2f7;--dim:#9aa7b8;--acc:#ff7a18;--red:#ff6b6b}
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt);line-height:1.6}
+  .w{max-width:720px;margin:0 auto;padding:36px 20px 60px} h1{font-size:28px;margin:0 0 6px} h2{font-size:18px;margin:26px 0 8px}
+  .card{background:var(--surf);border:1px solid var(--brd);border-radius:14px;padding:18px;margin-top:14px}
+  a{color:#ffb347} ul{padding-left:20px} label{display:block;font-size:12.5px;color:var(--dim);margin:12px 0 4px}
+  input{width:100%;padding:11px;border-radius:10px;border:1px solid var(--brd);background:#0a0e14;color:var(--txt);font-size:15px}
+  button{margin-top:16px;width:100%;padding:12px;border-radius:10px;border:0;background:var(--red);color:#1a0b0b;font-weight:800;font-size:15px;cursor:pointer}
+  button:disabled{opacity:.5} #msg{margin-top:12px;font-size:14px} .ok{color:#20e3b2}.bad{color:var(--red)} .dim{color:var(--dim);font-size:13.5px}
+</style>
+</head>
+<body><div class="w">
+  <a href="/" style="text-decoration:none;color:var(--dim)">&larr; Garage Pro</a>
+  <h1>Delete your Garage Pro account</h1>
+  <p class="dim">For the Garage Pro app (Android &amp; iOS) and the Garage Pro web app, from Garage Pro (garagepro.me).</p>
+
+  <h2>Option 1 &mdash; in the app</h2>
+  <ol><li>Sign in and open <b>Settings</b>.</li><li>Scroll to <b>Account &rarr; Delete my account</b>.</li><li>Enter your password, type <b>DELETE</b> and confirm.</li></ol>
+
+  <h2>Option 2 &mdash; right here</h2>
+  <div class="card">
+    <p class="dim" style="margin-top:0">Sign in with the email and password of the account you want to delete. Accounts created with &ldquo;Continue with Google&rdquo; can use Option 1 or Option 3.</p>
+    <label for="em">Email</label><input id="em" type="email" autocomplete="username">
+    <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">
+    <label for="cf">Type DELETE to confirm</label><input id="cf" type="text" autocomplete="off" autocapitalize="characters">
+    <button id="go" type="button">Permanently delete my account</button>
+    <div id="msg" role="status"></div>
+  </div>
+
+  <h2>Option 3 &mdash; by email</h2>
+  <p>Email <a href="mailto:support@garagepro.me?subject=Delete%20my%20Garage%20Pro%20account">support@garagepro.me</a> from the address on the account and ask for it to be deleted. We will confirm it is you and complete it.</p>
+
+  <h2>What gets deleted</h2>
+  <ul>
+    <li><b>Workshop owner:</b> your login and all of the workshop's data &mdash; jobs, bookings, customers, invoices, inventory, photos, settings, staff logins, and your public booking, status and help pages. This cannot be undone, so download what you need first.</li>
+    <li><b>Staff member:</b> only your own login. The workshop's records stay with the workshop.</li>
+  </ul>
+  <h2>What is kept, and for how long</h2>
+  <ul>
+    <li><b>Purchase and billing records</b> are kept for as long as accounting and tax law require.</li>
+    <li><b>TorquePlus customer records</b> (loyalty points and the customer's TorquePlus username) belong to the customers and are shared between participating workshops. A customer can ask us to remove theirs at the email above.</li>
+    <li>Backups and logs may take a short time to clear after deletion.</li>
+  </ul>
+  <p><b>A paid plan is not cancelled by deleting the account.</b> Cancel it first from the billing portal (Settings &rarr; Plan &rarr; Cancel subscription) or you may keep being billed.</p>
+  <p class="dim">See our <a href="privacy.html">Privacy Policy</a> and <a href="terms.html">Terms</a>.</p>
+</div>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script>
+firebase.initializeApp({ apiKey: "AIzaSyA1PzbhboU9Qdlpqs5cbLR3hsvFpWXCI54", authDomain: "garagepro26.firebaseapp.com", projectId: "garagepro26",
+  storageBucket: "garagepro26.firebasestorage.app", messagingSenderId: "605094681607", appId: "1:605094681607:web:095fbfb8ff0446faaedea2" });
+const $ = id => document.getElementById(id), msg = (t, ok) => { const m = $('msg'); m.className = ok ? 'ok' : 'bad'; m.textContent = t; };
+$('go').onclick = async () => {
+  const em = $('em').value.trim(), pw = $('pw').value, cf = $('cf').value.trim();
+  if (!em || !pw) return msg('Enter your email and password.');
+  if (cf !== 'DELETE') return msg('Type DELETE (capital letters) to confirm.');
+  $('go').disabled = true; msg('Working…', true);
+  try {
+    let cred;
+    try { cred = await firebase.auth().signInWithEmailAndPassword(em, pw); }
+    catch (e) { throw new Error('That email or password is not right.'); }
+    const token = await cred.user.getIdToken(true);
+    const r = await fetch('https://email-relay-gilt.vercel.app/api/delete-account', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ confirm: 'DELETE' }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.error || 'Could not delete the account. Try again or email support@garagepro.me.');
+    try { await firebase.auth().signOut(); } catch (_) {}
+    $('go').style.display = 'none'; msg('Your account has been deleted. Thank you for using Garage Pro.', true);
+  } catch (e) { msg(e.message || String(e)); $('go').disabled = false; }
+};
+</script>
+</body>
+</html>

@@ -558,6 +558,18 @@ async function _trackLookupByPlate() {
   }
 }
 
+// A link for ONE job card (?job=<bookingId>): reads just that job's own status record — never the car's other visits.
+async function _trackLookupByJob(jobId) {
+  const msg = document.getElementById('track-lookup-msg');
+  if (msg) { msg.style.color = 'var(--faint)'; msg.textContent = 'Looking up…'; }
+  try {
+    const snap = await fbDb.collection('users').doc(_trackPickedUid).collection('public_status').doc('b_' + String(jobId).replace(/[^A-Za-z0-9_-]/g, '')).get();
+    if (!snap.exists) { if (msg) { msg.style.color = '#ff6b6b'; msg.textContent = 'This tracking link is not valid any more. Please ask your workshop for a new one.'; } return; }
+    _trackLastResult = snap.data();
+    _trackRenderStatus(_trackLastResult);
+  } catch (e) { if (msg) { msg.style.color = '#ff6b6b'; msg.textContent = 'Lookup failed: ' + (e?.message || e); } }
+}
+
 async function _trackLookupByBooking() {
   const bkRaw = (document.getElementById('track-booking-input').value || '').trim().toUpperCase();
   const msg   = document.getElementById('track-lookup-msg');
@@ -803,6 +815,7 @@ async function _trackAutoPickFromUrl() {
   // instead of making the customer re-type what we already know.
   const plate   = params.get('plate')   || '';
   const booking = params.get('booking') || '';
+  const job     = params.get('job')     || '';
   // Path: /track/<slug>
   const pm = (location.pathname || '').match(/^\/track\/([^\/?#]+)/i);
   if (pm) slug = decodeURIComponent(pm[1]);
@@ -814,7 +827,7 @@ async function _trackAutoPickFromUrl() {
   if (!slug) return;
   // A link for ONE specific car (carries ?plate= or ?booking=): show only that car's tracking — never the
   // country / state / workshop pickers, the plate-or-booking tabs, or "track another car".
-  if (plate || booking) {
+  if (plate || booking || job) {
     const st = document.createElement('style'); st.id = 'track-carlink-css';
     st.textContent = '#track-step-state,#track-step-workshop,#track-step-plate [role=tablist],#track-step-status button[onclick*="trackBack"],#track-change-ws{display:none!important}';
     document.head.appendChild(st);
@@ -832,8 +845,8 @@ async function _trackAutoPickFromUrl() {
     const msg = document.getElementById('track-state-msg');
     if (msg) {
       msg.style.color = '#ff6b6b';
-      msg.innerHTML = (plate || booking) ? 'This tracking link is not valid any more. Please ask your workshop for a new one.' : `Workshop <b>${_trackEsc(slug)}</b> not found. Pick from the dropdown below.`;
-      if (plate || booking) { document.getElementById('track-carlink-css')?.remove(); const stp = document.getElementById('track-step-state'); if (stp) { stp.style.display = 'block'; stp.querySelectorAll('select,label').forEach(e => e.style.display = 'none'); } }
+      msg.innerHTML = (plate || booking || job) ? 'This tracking link is not valid any more. Please ask your workshop for a new one.' : `Workshop <b>${_trackEsc(slug)}</b> not found. Pick from the dropdown below.`;
+      if (plate || booking || job) { document.getElementById('track-carlink-css')?.remove(); const stp = document.getElementById('track-step-state'); if (stp) { stp.style.display = 'block'; stp.querySelectorAll('select,label').forEach(e => e.style.display = 'none'); } }
     }
     return;
   }
@@ -846,7 +859,9 @@ async function _trackAutoPickFromUrl() {
   // Auto-fill + auto-submit when the link already carries the plate/booking#
   // (_trackPickWorkshop just switched modes and focused the empty input —
   // override that here since we're about to fill it ourselves).
-  if (plate) {
+  if (job) {
+    _trackLookupByJob(job);
+  } else if (plate) {
     _trackSwitchMode('plate');
     document.getElementById('track-plate-input').value = plate;
     trackLookup('plate');
