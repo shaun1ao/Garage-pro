@@ -5846,6 +5846,7 @@ function _bookingFormHTML(b) {
   const stateOptions = GP_REGIONS().map(s => `<option value="${s.name}" ${b.cust_state === s.name ? 'selected' : ''}>${s.name}</option>`).join('');
   const indivPane = `
     <div id="bf-cust-indiv" style="display:${custType === 'individual' ? '' : 'none'}">
+      ${window.tpUserField ? window.tpUserField('bf') : ''}
       <div class="f-row r3">
         <div class="f-grp"><label>Customer name <span class="req">*</span></label>
           <input list="dlCustomers" id="bf-cust" type="text" value="${escapeHtml(b.cust_name || '')}" placeholder="Type or pick existing" oninput="_bookingFillCustomer()" /></div>
@@ -7653,6 +7654,7 @@ window.openQuickBooking = function() {
     body: `
       <datalist id="dlQbCust">${(D.customers || []).map(c => `<option value="${escapeHtml(c.name || '')}">`).join('')}</datalist>
       <datalist id="dlQbSvc">${services.map(s => `<option value="${escapeHtml(s)}">`).join('')}</datalist>
+      ${window.tpUserField ? window.tpUserField('qb') : ''}
       <div class="f-row">
         <div class="f-grp"><label>Customer name <span class="req">*</span></label>
           <input list="dlQbCust" id="qb-name" type="text" placeholder="Type or pick existing" autofocus /></div>
@@ -29926,9 +29928,10 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
   const approved = () => !!(T.app && T.app.status === 'approved');
   const active = () => approved() && L().enabled === true;
   const rates = () => {
-    const c = T.cfg || DEF, l = L();
-    return { earn: Math.max(1, num(l.earn_rupees, num(c.earn_rupees, 100))), pv: Math.max(0, num(l.point_value, num(c.point_value, 1))),
-      min: Math.max(0, num(l.min_redeem, num(c.min_redeem, 0))), maxPct: Math.min(100, Math.max(0, num(l.max_redeem_pct, num(c.max_redeem_pct, 50)))) };
+    // Rates are set by Garage Pro for the whole programme (siteConfig/torqueplus). A workshop cannot change them, so any old per-workshop override is ignored.
+    const c = T.cfg || DEF;
+    return { earn: Math.max(1, num(c.earn_rupees, 100)), pv: Math.max(0, num(c.point_value, 1)),
+      min: Math.max(0, num(c.min_redeem, 0)), maxPct: Math.min(100, Math.max(0, num(c.max_redeem_pct, 50))) };
   };
   const tiersOf = () => ((T.cfg || DEF).tiers || DEF.tiers).slice().sort((a, b) => a.min - b.min);
   const tierFor = lifetime => { let t = tiersOf()[0] || { name: '', min: 0, bonus: 0 }; tiersOf().forEach(x => { if (lifetime >= x.min) t = x; }); return t; };
@@ -29949,9 +29952,10 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
     await fbDb.collection('loyalty_lookup').doc(r.id).collection('ws').doc(ws).set({ ws, ws_name: nm, tp_id: T.app.tp_id || '', has_email: !!r.email, eh, first: String(r.name || '').split(' ')[0].slice(0, 30) });
     await fbDb.collection('loyalty_accounts').doc(ws + '_' + r.id).set({ ws, phone10: r.id, name: r.name || '', email: r.email || '', points: r.points, lifetime: r.lifetime, tier: t.name,
       tiers: tiersOf().map(a => ({ name: a.name, min: a.min })), history: (r.history || []).slice(0, 15).map(h => ({ t: h.t, pts: h.pts, note: h.note })),
-      ws_name: nm, tp_id: T.app.tp_id || '', currency: String(_cur()).trim(), point_value: x.pv, min_redeem: x.min, updated: nowStr() });
+      ws_name: nm, tp_id: T.app.tp_id || '', tp_username: r.tp_username || '', currency: String(_cur()).trim(), point_value: x.pv, min_redeem: x.min, updated: nowStr() });
   }
   async function persist(r, alsoInvoices) {
+    try { const u = await syncPhone(r.id, r.name, r.email); if (u) r.tp_username = u; } catch (e) { console.warn('[torqueplus] username', e); }
     const jobs = [wsSave('loyalty', T.items)];
     if (alsoInvoices) jobs.push(wsSave('invoices', D.invoices));
     try { await Promise.all(jobs); } catch (e) { showToast('Could not save loyalty points: ' + (e.message || e), 'bad'); }
@@ -30041,19 +30045,17 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
     const body = g('settingsBody'); if (!body || !isAdminRole()) return;
     let host = g('tpCardHost');
     if (!host) { host = document.createElement('div'); host.id = 'tpCardHost'; host.dataset.cat = 'loyalty'; const grid = body.firstElementChild; if (!grid || grid.id === 'setNav') return; grid.appendChild(host); }
-    host.innerHTML = `<div class="card" style="padding:18px"><h3 style="margin:0 0 4px">TorquePlus loyalty</h3><div style="color:var(--faint);font-size:13px">Loading…</div></div>`;
-    await load(true);
-    drawCard();
+    host.innerHTML = `<div class="card" style="padding:18px"><h3 style="margin:0 0 4px">TorquePlus loyalty</h3><div style="color:var(--faint);font-size:13px;margin:6px 0 12px">TorquePlus now has its own tab in the sidebar: apply, switch it on and see your customers' points there.</div><button class="add-btn" type="button" onclick="switchTab('torqueplus')">Open TorquePlus</button></div>`;
   }
   function drawCard() {
-    const host = g('tpCardHost'); if (!host) return;
+    const host = g('tpTabHost'); if (!host) return;
     const a = T.app, h = body => `<div class="card" style="padding:18px"><h3 style="margin:0 0 4px">TorquePlus loyalty</h3>${body}</div>`;
     const apply = `<a class="add-btn" href="/torqueplus.html" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none">Apply on garagepro.me</a> <button class="mini-btn" type="button" onclick="tpRefresh()">Check status</button>`;
     if (!a) return host.innerHTML = h(`<div style="color:var(--faint);font-size:13px;margin:6px 0 14px;max-width:620px">TorquePlus lets customers earn points on every paid invoice and use them on a later visit. Your workshop needs to apply first; once it is approved you get a TorquePlus ID and can switch it on here.</div>${apply}`);
     if (a.status === 'pending') return host.innerHTML = h(`<div style="margin:8px 0"><span class="pill" style="font-weight:700">Waiting for review</span></div><div style="color:var(--faint);font-size:13px;margin-bottom:14px">Your application for <b>${esc(a.workshop_name)}</b> has been received. This section unlocks when it is approved.</div><button class="mini-btn" type="button" onclick="tpRefresh()">Check status</button>`);
     if (a.status !== 'approved') return host.innerHTML = h(`<div style="margin:8px 0"><span class="pill" style="font-weight:700;color:var(--red)">Not approved</span></div><div style="color:var(--faint);font-size:13px;margin-bottom:14px">${a.admin_note ? esc(a.admin_note) + ' ' : ''}You can update your details and apply again.</div>${apply}`);
     const l = L(), x = rates(), c = T.cfg || DEF, cur = _cur();
-    const field = (id, label, val, hint, max) => `<div class="f-grp"><label>${label}</label><input type="number" id="${id}" min="0" ${max ? `max="${max}"` : ''} step="any" value="${val}" style="max-width:150px"><div style="font-size:11.5px;color:var(--faint);margin-top:3px">${hint}</div></div>`;
+    const stat = (label, val) => `<div><div style="font-size:12.5px;color:var(--faint)">${label}</div><div style="font-size:22px;font-weight:800;margin-top:2px">${esc(String(val))}</div></div>`;
     const list = (T.items || []).slice().sort((p, q) => q.points - p.points), qq = T.q.toLowerCase();
     const rows = list.filter(r => !qq || (r.name + ' ' + r.phone).toLowerCase().includes(qq)).slice(0, 60);
     host.innerHTML = h(`
@@ -30061,12 +30063,9 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
       <label style="display:flex;gap:10px;align-items:center;font-weight:700;margin-bottom:6px"><input type="checkbox" id="tp-on" ${l.enabled ? 'checked' : ''} style="width:18px;height:18px"> Run TorquePlus at my workshop</label>
       <div style="color:var(--faint);font-size:12.5px;margin-bottom:14px;max-width:620px">When this is on, a customer earns points whenever one of their invoices is marked paid. The invoice needs the customer's mobile number. Customers check their points at <b>garagepro.me/loyalty</b> with that number.</div>
       <div style="background:var(--bg2);border-radius:12px;padding:14px;margin-bottom:14px"><b>Rates</b>
-        <div style="font-size:12.5px;color:var(--faint);margin:6px 0 10px">Garage Pro's suggested rates are filled in. Change them if you like — leave a value as it is to follow the programme's rates.</div>
+        <div style="font-size:12.5px;color:var(--faint);margin:6px 0 10px">These rates are set by Garage Pro and are the same for every TorquePlus workshop, so a customer's points mean the same everywhere. They can't be changed here.</div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
-          ${field('tp-earn', `Spend (${esc(cur)}) per 1 point`, x.earn, `Programme default: ${num(c.earn_rupees, 100)}`)}
-          ${field('tp-pv', `Value of 1 point (${esc(cur)})`, x.pv, `Programme default: ${num(c.point_value, 1)}`)}
-          ${field('tp-min', 'Minimum points to use', x.min, `Programme default: ${num(c.min_redeem, 0)}`)}
-          ${field('tp-max', 'Max % of an invoice payable with points', x.maxPct, `Programme default: ${num(c.max_redeem_pct, 50)}%`, 100)}</div>
+          ${stat(`Spend (${esc(cur)}) per 1 point`, x.earn)}${stat(`Value of 1 point (${esc(cur)})`, x.pv)}${stat('Minimum points to use', x.min)}${stat('Max % of an invoice payable with points', x.maxPct + '%')}</div>
         <div style="font-size:12.5px;color:var(--faint);margin-top:10px">Tiers (set by Garage Pro): ${tiersOf().map(t => `<b>${esc(t.name)}</b> from ${t.min} pts${t.bonus ? ` (+${t.bonus}% bonus)` : ''}`).join(' · ')}</div></div>
       <div style="margin-bottom:18px"><button class="add-btn" type="button" onclick="tpSaveSettings()">Save</button></div>
       <b>Customers with points</b> <span style="color:var(--faint);font-size:12.5px">(${list.length})</span>
@@ -30078,19 +30077,16 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
   function rowsHtml(rows) {
     if (!rows.length) return `<div style="color:var(--faint);font-size:13px;padding:10px 0">No customers yet. They appear here after their first paid invoice.</div>`;
     return `<table style="width:100%;font-size:13.5px;border-collapse:collapse"><thead><tr style="text-align:left;color:var(--faint);font-size:11.5px;text-transform:uppercase"><th style="padding:6px 4px">Customer</th><th>Tier</th><th style="text-align:right">Points</th><th style="text-align:right">Lifetime</th><th></th></tr></thead><tbody>${rows.map(r => `<tr style="border-top:1px solid var(--brd)">
-      <td style="padding:8px 4px"><b>${esc(r.name || '—')}</b><div style="font-size:12px;color:var(--faint)">${esc(r.phone || r.id)}${r.email ? ' · ' + esc(r.email) : ''}</div></td><td>${esc(tierFor(r.lifetime).name)}</td>
+      <td style="padding:8px 4px"><b>${esc(r.name || '—')}</b><div style="font-size:12px;color:var(--faint)">${esc(r.phone || r.id)}${r.email ? ' · ' + esc(r.email) : ''}${r.tp_username ? ' · <b style="font-family:monospace">' + esc(String(r.tp_username).toUpperCase()) + '</b>' : ''}</div></td><td>${esc(tierFor(r.lifetime).name)}</td>
       <td style="text-align:right;font-weight:700">${r.points.toLocaleString('en-IN')}</td><td style="text-align:right">${r.lifetime.toLocaleString('en-IN')}</td>
       <td style="text-align:right;white-space:nowrap"><button class="mini-btn" onclick="tpHistory('${esc(r.id)}')">History</button> <button class="mini-btn" onclick="tpAdjust('${esc(r.id)}')">Adjust</button></td></tr>`).join('')}</tbody></table>`;
   }
   window.tpSearch = v => { T.q = v; const rows = (T.items || []).slice().sort((p, q) => q.points - p.points).filter(r => !v || (r.name + ' ' + r.phone).toLowerCase().includes(v.toLowerCase())).slice(0, 60); const el = g('tp-list'); if (el) el.innerHTML = rowsHtml(rows); };
   window.tpRefresh = async function () { await load(true); drawCard(); showToast(T.app ? `Status: ${T.app.status}` : 'No application found yet', 'good'); };
   window.tpSaveSettings = async function () {
-    const v = id => (g(id) || {}).value, c = T.cfg || DEF;
+    if (!isAdminRole()) return customAlert('Only an owner or manager can change this.', { title: 'TorquePlus' });
     const s = S(); const prev = s.loyalty || {};
-    s.loyalty = { enabled: !!(g('tp-on') || {}).checked };
-    [['tp-earn', 'earn_rupees', 1, 1e7], ['tp-pv', 'point_value', 0, 1e5], ['tp-min', 'min_redeem', 0, 1e7], ['tp-max', 'max_redeem_pct', 0, 100]].forEach(([id, k, lo, hi]) => {
-      const n = Number(v(id)); if (isFinite(n) && v(id) !== '' && n !== num(c[k], NaN)) s.loyalty[k] = Math.min(hi, Math.max(lo, n));
-    });
+    s.loyalty = { enabled: !!(g('tp-on') || {}).checked };   // only the on/off switch is the workshop's; rates come from the programme
     try { await wsSaveSettings(); } catch (e) { s.loyalty = prev; return showToast('Save failed: ' + (e.message || e), 'bad'); }
     audit('loyalty-settings', s.loyalty.enabled ? 'on' : 'off');
     showToast(s.loyalty.enabled ? 'TorquePlus is on' : 'Saved — TorquePlus is off', 'good'); drawCard();
@@ -30113,6 +30109,125 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
       bodyHtml: (r.history || []).length ? (r.history || []).map(h => `<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--brd);font-size:13.5px"><span>${esc(h.note)}<div style="font-size:12px;color:var(--faint)">${esc(String(h.t).slice(0, 16))}</div></span><b style="color:${h.pts > 0 ? 'var(--teal)' : 'var(--txt)'}">${h.pts > 0 ? '+' : ''}${h.pts}</b></div>`).join('') : '<div style="color:var(--faint)">No history yet.</div>',
       footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-save" onclick="closeSubModal()">Close</button>` });
   };
+
+  // ── TorquePlus username ───────────────────────────────────────────────────
+  // Every customer (by mobile number) gets ONE random username like TP-K7M2XQ, the same at every TorquePlus workshop.
+  //   loyalty_usernames/{tp-xxxxxx} -> { phone }       loyalty_people/{phone10} -> { name, email, username, vehicles[] }
+  // Typing the username into a booking / walk-in fills the customer's details and asks which car if there are several.
+  const UCH = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const genU = () => { const a = new Uint32Array(6); crypto.getRandomValues(a); return 'tp-' + [...a].map(n => UCH[n % UCH.length]).join(''); };
+  const normU = v => { let u = String(v || '').trim().toLowerCase().replace(/\s+/g, ''); if (/^tp[a-z0-9]{6}$/.test(u)) u = 'tp-' + u.slice(2); return /^tp-[a-z0-9]{6}$/.test(u) ? u : ''; };
+  const plateKey = v => String(v || '').replace(/\s+/g, '').toUpperCase();
+  const shareVeh = v => { const o = {}; ['plate', 'make', 'model', 'year', 'variant', 'color', 'fuel_type', 'plate_format', 'plate_state', 'plate_suffix'].forEach(k => { if (v && v[k] != null && v[k] !== '') o[k] = String(v[k]).slice(0, 40); }); return o; };
+  async function syncPhone(phone, name, email) {
+    const ph = p10(phone); if (ph.length !== 10) return null;
+    await load(); if (!active()) return null;
+    const ws = wsUid(); let people = null;
+    try { const d = await fbDb.collection('loyalty_people').doc(ph).get(); people = d.exists ? d.data() : null; } catch (e) { return null; }   // not allowed to read -> leave it alone
+    let u = people && people.username;
+    for (let i = 0; !u && i < 6; i++) { const cand = genU(); try { await fbDb.collection('loyalty_usernames').doc(cand).set({ phone: ph, by: ws, at: nowStr() }); u = cand; } catch (e) { /* taken or denied: try another */ } }
+    if (!u) return null;
+    const c = (D.customers || []).find(x => p10(x.phone) === ph);
+    const have = (people && people.vehicles) || [], keys = new Set(have.map(v => plateKey(v.plate)));
+    const mine = ((c && c.vehicles) || []).filter(v => v && v.plate && !keys.has(plateKey(v.plate))).map(shareVeh);
+    const pp = { updated: nowStr(), by: ws, username: u, vehicles: have.concat(mine).slice(0, 10) };
+    const nm = (people && people.name) || name || (c && c.name) || '', em = (people && people.email) || email || (c && c.email) || '';
+    if (nm) pp.name = String(nm).slice(0, 80); if (em) pp.email = String(em).slice(0, 120);
+    await fbDb.collection('loyalty_people').doc(ph).set(pp, { merge: true });
+    peopleSeen[ph] = Object.assign({}, people || {}, pp);
+    return u;
+  }
+  window.tpUserField = function (pfx) {
+    if (!active()) return '';
+    return `<div class="f-grp" style="margin-bottom:10px"><label>TorquePlus username <span style="color:var(--faint);font-weight:400">(optional — fills in the customer and their car)</span></label><div style="display:flex;gap:8px"><input id="${pfx}-tpu" type="text" placeholder="TP-XXXXXX" autocomplete="off" style="text-transform:uppercase;max-width:220px" onkeydown="if(event.key==='Enter'){event.preventDefault();tpFindUser('${pfx}')}"><button type="button" class="mini-btn" onclick="tpFindUser('${pfx}')">Find</button></div></div>`;
+  };
+  function pickVehicle(name, vehicles, done) {
+    _openSubModal({ title: `${name || 'Customer'} — which car?`,
+      bodyHtml: `<div style="color:var(--dim);font-size:13.5px;margin-bottom:12px">This customer has <b>${vehicles.length} cars</b> on TorquePlus. Pick the one for this visit:</div><div style="display:grid;gap:8px">${vehicles.map((v, i) => `<button type="button" class="snav" data-tpveh="${i}" style="background:var(--bg2);border:1px solid var(--brd2);padding:14px;border-radius:10px;text-align:left;cursor:pointer;font-family:var(--fb);width:100%"><div style="display:flex;align-items:center;gap:12px"><span class="plate" style="flex:none">${esc(v.plate || '—')}</span><div style="font-weight:700;color:var(--txt);font-size:14px">${esc([v.make, v.model].filter(Boolean).join(' ') || 'Vehicle')}${v.year ? ' · ' + esc(v.year) : ''}${v.color ? ' · ' + esc(v.color) : ''}</div></div></button>`).join('')}<button type="button" class="snav" data-tpveh="-1" style="background:transparent;border:1px dashed var(--brd2);padding:11px;border-radius:10px;cursor:pointer;font-family:var(--fb);color:var(--faint);font-size:13px">Skip — it's a different car</button></div>`,
+      footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Cancel</button>` });
+    document.querySelectorAll('#gpSubModalBody [data-tpveh]').forEach(b => { b.onclick = () => { const i = Number(b.dataset.tpveh); closeSubModal(); if (i >= 0) done(vehicles[i]); }; });
+  }
+  window.tpFindUser = async function (pfx) {
+    const inp = g(pfx + '-tpu'); if (!inp) return;
+    const u = normU(inp.value); if (!u) return showToast('A TorquePlus username looks like TP-K7M2XQ', 'bad');
+    try {
+      await load(); if (!active()) return showToast('TorquePlus is not switched on for this workshop', 'bad');
+      const ud = await fbDb.collection('loyalty_usernames').doc(u).get();
+      if (!ud.exists) return showToast('No customer has that username', 'bad');
+      const ph = ud.data().phone, pd = await fbDb.collection('loyalty_people').doc(ph).get();
+      const who = pd.exists ? pd.data() : {}, vehs = Array.isArray(who.vehicles) ? who.vehicles : [];
+      const setv = (id, v) => { const el = g(id); if (el && v) { el.value = v; try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {} } };
+      const f = pfx === 'bf' ? ['bf-cust', 'bf-phone', 'bf-email'] : ['qb-name', 'qb-phone', null];
+      setv(f[0], who.name); setv(f[1], ph); if (f[2]) setv(f[2], who.email);
+      const applyVeh = v => { if (pfx === 'bf') { if (typeof _applyVehicleToBookingForm === 'function') _applyVehicleToBookingForm(Object.assign({}, v)); } else setv('qb-plate', String(v.plate || '').toUpperCase()); };
+      showToast(`Filled in ${who.name || 'the customer'} — confirm the details with them`, 'good');
+      if (vehs.length === 1) applyVeh(vehs[0]); else if (vehs.length > 1) pickVehicle(who.name, vehs, applyVeh);
+      else showToast('No cars saved on this username yet — type the plate', 'warn');
+    } catch (e) { showToast(e.code === 'permission-denied' ? 'Not allowed to look that up — ask the owner to check the TorquePlus rules are published' : 'Could not look that up: ' + (e.message || e), 'bad'); }
+  };
+  // keep the shared record and username up to date whenever a customer or booking is saved
+  ['saveCustomer', 'saveBooking', 'saveQuickBooking'].forEach(fn => {
+    const orig = window[fn]; if (typeof orig !== 'function') return;
+    const w = async function () {
+      const val = id => (g(id) || {}).value || '';
+      const ph = fn === 'saveCustomer' ? val('cf-phone') : fn === 'saveQuickBooking' ? val('qb-phone') : (val('bf-phone') || val('bf-cp-phone'));
+      const res = await orig.apply(this, arguments);
+      if (ph) setTimeout(() => syncPhone(ph).catch(e => console.warn('[torqueplus] sync', e)), 400);
+      return res;
+    };
+    window[fn] = w; try { eval(fn + ' = w'); } catch (_) {}
+  });
+
+  // ── sidebar tab ───────────────────────────────────────────────────────────
+  const TAB = 'torqueplus', TAB_SVG = '<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/>';
+  try {
+    if (DEFAULT_ROLE_PERMS.manager && !DEFAULT_ROLE_PERMS.manager.includes(TAB)) DEFAULT_ROLE_PERMS.manager.push(TAB);
+    if (!ALL_TABS.some(t => t.id === TAB)) ALL_TABS.push({ id: TAB, label: 'TorquePlus' });
+    TAB_TITLES[TAB] = 'TorquePlus';
+    const baseSee = window.canSee;
+    window.canSee = function (t) { return t === TAB ? (!isChainHQMode() && baseSee(TAB)) : baseSee.apply(this, arguments); };
+  } catch (e) { console.warn('[torqueplus tab perms]', e); }
+  function ensureTab() {
+    const nav = document.querySelector(`.snav[data-tab="${TAB}"]`), panel = g('tab-' + TAB);
+    let can = false; try { can = !!window.canSee(TAB); } catch (_) {}
+    if (!can) { if (nav) nav.remove(); if (panel) panel.remove(); return; }
+    if (!nav) {
+      const after = document.querySelector('.snav[data-tab="customers"]') || document.querySelector('.snav[data-tab="jobs"]');
+      if (after) { const b = document.createElement('button'); b.className = 'snav'; b.dataset.tab = TAB; b.onclick = () => switchTab(TAB); b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${TAB_SVG}</svg>TorquePlus`; after.insertAdjacentElement('afterend', b); }
+    }
+    if (!panel) { const host = g('tab-workload') && g('tab-workload').parentNode; if (host) { const d = document.createElement('div'); d.className = 'tab-panel'; d.id = 'tab-' + TAB; host.appendChild(d); } }
+  }
+  async function drawTab() {
+    const p = g('tab-' + TAB); if (!p) return;
+    p.innerHTML = `<div style="margin-bottom:14px"><h2 style="margin:0">TorquePlus</h2><div style="color:var(--faint);font-size:13px;margin-top:3px">Loyalty points your customers can earn and use at any TorquePlus workshop.</div></div><div id="tpTabHost"><div class="card" style="padding:18px;color:var(--faint)">Loading…</div></div>`;
+    await load(true); drawCard();
+  }
+  const _rsv2 = window.renderSidebarVisibility;
+  if (typeof _rsv2 === 'function') window.renderSidebarVisibility = function () { const r = _rsv2.apply(this, arguments); try { ensureTab(); } catch (e) { console.warn('[torqueplus tab]', e); } return r; };
+  const _st2 = window.switchTab;
+  if (typeof _st2 === 'function') window.switchTab = function (tab) { const r = _st2.apply(this, arguments); if (tab === TAB) drawTab(); return r; };
+
+  // ── shared customer details (same mobile number at any TorquePlus workshop) ──
+  // loyalty_people/{phone10} holds ONLY a name and an email. Written when a customer earns points; read by approved workshops
+  // to pre-fill a new customer form. It never holds points, vehicles, invoices or addresses.
+  const PEOPLE = [['bf-phone', 'bf-cust', 'bf-email'], ['bf-cp-phone', 'bf-cp-name', 'bf-cp-email'], ['qb-phone', 'qb-name', null], ['cf-phone', 'cf-name', 'cf-email']];
+  const peopleSeen = {};
+  async function fillFromPhone(phoneEl, nameId, emailId) {
+    try {
+      const ph = p10(phoneEl.value); if (ph.length !== 10) return;
+      const nameEl = g(nameId), emailEl = emailId ? g(emailId) : null;
+      if (!nameEl || (nameEl.value && (!emailEl || emailEl.value))) return;       // nothing left to fill
+      await load(); if (!active()) return;
+      let who = cust(ph) || peopleSeen[ph];
+      if (who === undefined || (who && !who.name && !who.email)) { try { const d = await fbDb.collection('loyalty_people').doc(ph).get(); who = peopleSeen[ph] = d.exists ? d.data() : null; } catch (e) { who = peopleSeen[ph] = null; } }
+      if (!who) return;
+      let did = false;
+      if (!nameEl.value && who.name) { nameEl.value = who.name; did = true; try { nameEl.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {} }
+      if (emailEl && !emailEl.value && who.email) { emailEl.value = who.email; did = true; }
+      if (did) showToast('Filled from TorquePlus — check the details with the customer', 'good');
+    } catch (e) { console.warn('[torqueplus] fill', e); }
+  }
+  document.addEventListener('focusout', ev => { const el = ev.target; if (!el || !el.id) return; const row = PEOPLE.find(x => x[0] === el.id); if (row) fillFromPhone(el, row[1], row[2]); }, true);
 
   const _rset = window.renderSettings;
   if (typeof _rset === 'function') window.renderSettings = async function () { const r = await _rset.apply(this, arguments); try { await renderCard(); } catch (e) { console.warn('[torqueplus card]', e); } return r; };
