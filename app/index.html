@@ -1851,7 +1851,11 @@ async function publishTracking(bookingId) {
     if (!plateNorm) return;
     const j = (D.jobs || []).find(x => x.booking_id === b.id);
     const status = j?.status || b.status || 'Scheduled';
-    const ref = fbDb.collection('users').doc(wsUid()).collection('public_status').doc(plateNorm);
+    // ONE status record per job card (id b_<bookingId>) — the customer's tracking link points at this, so a link never shows another
+    // visit's history, photos or damage sheet. A second record keyed by the plate holds ONLY the car's current visit (used for the
+    // pickup-slot page and the old plate links) and is wiped when a new visit starts.
+    const pub = fbDb.collection('users').doc(wsUid()).collection('public_status');
+    const ref = pub.doc('b_' + b.id), plateRef = pub.doc(plateNorm);
     // Read prior history (if any) and append on real status changes only.
     let history = [];
     try {
@@ -1863,7 +1867,9 @@ async function publishTracking(bookingId) {
       history.push({ status, at: nowStr() });
       if (history.length > 30) history = history.slice(-30);
     }
-    await ref.set({
+    const payload = {
+      booking_id:          b.id,
+      job_key:             'b_' + b.id,
       plate:               b.plate,
       plate_norm:          plateNorm,
       status,
@@ -1891,7 +1897,14 @@ async function publishTracking(bookingId) {
       deposit: gpDepositFor(b, j),
       currency: (typeof _cur === 'function' ? _cur() : '').trim(),
       history
-    }, { merge: true });
+    };
+    await ref.set(payload, { merge: true });
+    // the plate record follows only the car's newest visit
+    const mine = (D.bookings || []).filter(x => _plateNorm(x.plate) === plateNorm && x.status !== 'Cancelled').sort((p, q) => String(q.created_at || '').localeCompare(String(p.created_at || '')) || (q.id > p.id ? 1 : -1))[0];
+    if (!mine || mine.id === b.id) {
+      let same = false; try { const pd = await plateRef.get(); same = pd.exists && pd.data().booking_id === b.id; } catch (_) {}
+      await plateRef.set(payload, same ? { merge: true } : undefined);   // a new visit REPLACES the record (nothing carried over)
+    }
   } catch (e) {
     console.warn('[publishTracking]', e);
     // A permission-denied here means the public-mirror write rules aren't live
@@ -1913,7 +1926,7 @@ window.publishTracking = publishTracking;
 async function backfillPublicTracking() {
   try {
     if (!currentUser || !D.bookings?.length) return;
-    const key = 'gp_tracking_backfilled:' + wsUid();
+    const key = 'gp_tracking_backfilled2:' + wsUid();   // v2: also creates each job's own tracking record
     if (localStorage.getItem(key)) return;
     const targets = D.bookings.filter(b => b.plate && (b.status || 'Scheduled') !== 'Cancelled');
     if (!targets.length) { localStorage.setItem(key, '1'); return; }
@@ -5846,7 +5859,6 @@ function _bookingFormHTML(b) {
   const stateOptions = GP_REGIONS().map(s => `<option value="${s.name}" ${b.cust_state === s.name ? 'selected' : ''}>${s.name}</option>`).join('');
   const indivPane = `
     <div id="bf-cust-indiv" style="display:${custType === 'individual' ? '' : 'none'}">
-      ${window.tpUserField ? window.tpUserField('bf') : ''}
       <div class="f-row r3">
         <div class="f-grp"><label>Customer name <span class="req">*</span></label>
           <input list="dlCustomers" id="bf-cust" type="text" value="${escapeHtml(b.cust_name || '')}" placeholder="Type or pick existing" oninput="_bookingFillCustomer()" /></div>
@@ -5981,6 +5993,7 @@ function _bookingFormHTML(b) {
     <datalist id="dlCustomers">${D.customers.map(c => `<option value="${escapeHtml(c.name || '')}">`).join('')}</datalist>
     <datalist id="dlMechanics">${D.mechanics.map(m => `<option value="${escapeHtml(m.name || '')}">`).join('')}</datalist>
     <datalist id="dlFloorManagers">${D.mechanics.filter(m => (m.role || '').toLowerCase() === 'floor_manager').map(m => `<option value="${escapeHtml(m.name || '')}">`).join('')}</datalist>
+    ${(window.tpLookupBlock && !(b && b.id)) ? window.tpLookupBlock('bf') : ''}
     <div style="display:flex;align-items:center;gap:10px;background:rgba(var(--tint-rgb),.06);border:1px solid rgba(var(--tint-rgb),.28);border-radius:10px;padding:10px 14px;margin-bottom:14px">
       <div style="flex:1;font-size:12.5px;color:var(--dim);line-height:1.45">Returning customer with a Garage&nbsp;Pro QR? Scan it to auto-fill the car &amp; owner — works even if it was issued at another workshop.</div>
       <button type="button" class="mini-btn good" style="white-space:nowrap" onclick="_scanIntoBooking()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" width="13" height="13"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><rect x="3" y="15" width="6" height="6" rx="1"/><path d="M15 15h3M18 15v6M21 18h-3"/></svg>Scan QR</button>
@@ -7654,7 +7667,7 @@ window.openQuickBooking = function() {
     body: `
       <datalist id="dlQbCust">${(D.customers || []).map(c => `<option value="${escapeHtml(c.name || '')}">`).join('')}</datalist>
       <datalist id="dlQbSvc">${services.map(s => `<option value="${escapeHtml(s)}">`).join('')}</datalist>
-      ${window.tpUserField ? window.tpUserField('qb') : ''}
+      ${window.tpLookupBlock ? window.tpLookupBlock('qb') : ''}
       <div class="f-row">
         <div class="f-grp"><label>Customer name <span class="req">*</span></label>
           <input list="dlQbCust" id="qb-name" type="text" placeholder="Type or pick existing" autofocus /></div>
@@ -8515,7 +8528,7 @@ window._icOnline = async function (jobId) {
   if (!((D.settings || {}).pickup || {}).enabled) return say('Switch on Pickup scheduling first: Settings → Extra features → More features.');
   const wash = document.getElementById('ic-wash').value, note = document.getElementById('ic-note').value.trim();
   if (!wash) return say('Pick a worker to wash and detail the car.');
-  if (!_wsTrackLink(j.plate || '', '')) return say('Set your workshop name in Settings first — the customer link is built from it.');
+  if (!_wsTrackLink(j.plate || '', '', j.booking_id)) return say('Set your workshop name in Settings first — the customer link is built from it.');
   const btn = document.getElementById('ic-online'); if (btn) { btn.disabled = true; btn.textContent = 'Setting up…'; }
   try {
     // forget a time chosen on an earlier visit
@@ -9029,12 +9042,19 @@ function _wsSlug(name) {
 // plate/bookingNo (optional) get appended as query params so track.html can
 // auto-fill + auto-look-up the vehicle instead of making the customer type
 // it in — see _trackAutoPickFromUrl() there. Plate wins if both are given.
-function _wsTrackLink(plate, bookingNo) {
+// ONE link per job card: pass the booking id (3rd arg) and the link opens just that job — never the car's other visits. Without it we
+// resolve the booking from the booking number, else the car's newest visit.
+function _wsTrackLink(plate, bookingNo, bookingId) {
   const s = D.settings || {};
   const slug = _wsSlug(s.workshop_name || userProfile?.workshop_name || '');
   if (!slug) return '';
+  let id = bookingId || '';
+  const bks = D.bookings || [];
+  if (!id && bookingNo) { const x = bks.find(k => k.booking_no === bookingNo); if (x) id = x.id; }
+  if (!id && plate) { const pn = _plateNorm(plate); const x = bks.filter(k => _plateNorm(k.plate) === pn && k.status !== 'Cancelled').sort((p, q) => String(q.created_at || '').localeCompare(String(p.created_at || '')))[0]; if (x) id = x.id; }
   let url = `https://garagepro.me/track.html?ws=${slug}`;
-  if (plate)          url += `&plate=${encodeURIComponent(plate)}`;
+  if (id)             url += `&job=${encodeURIComponent(id)}`;
+  else if (plate)     url += `&plate=${encodeURIComponent(plate)}`;
   else if (bookingNo) url += `&booking=${encodeURIComponent(bookingNo)}`;
   return url;
 }
@@ -9329,7 +9349,7 @@ window.waInvoice = async function(invId) {
   let viewLink = '';
   try { viewLink = await _publishInvoiceView(invId); }
   catch (e) { console.warn('[waInvoice] publish failed:', e); }
-  const link = viewLink || _wsTrackLink(inv.vehicle?.plate || '');
+  const link = viewLink || _wsTrackLink(inv.vehicle?.plate || '', '', ((D.jobs || []).find(x => x.id === inv.job_id) || {}).booking_id);
   const j = (D.jobs || []).find(x => x.id === inv.job_id);
   let feedbackLink = '';
   try { feedbackLink = await _publishFeedbackLink(j, j ? (D.bookings || []).find(x => x.id === j.booking_id) : null); }
@@ -9356,7 +9376,7 @@ window.waReady = function(jobId) {
   const name = (j.cust_name || 'there').split(' ')[0];
   const lang = _custLang(j.cust_name, (D.bookings || []).find(x => x.id === j.booking_id)?.lang);
   const when = (j.pickup_date || j.pickup_time) ? `\n${_L(lang, 'wa.pickup')} ${j.pickup_date || ''} ${j.pickup_time || ''}`.trimEnd() : '';
-  const link = _wsTrackLink(j.plate || '');
+  const link = _wsTrackLink(j.plate || '', '', j.booking_id);
   // Security: never send the code itself over WhatsApp — it was already
   // emailed by _sendPickupOtpEmail when the job went Ready for Pickup.
   const codeNote = (D.settings?.pickup_otp_enabled && j.pickup_otp)
@@ -9376,7 +9396,7 @@ window.waPickupScheduled = function(jobId) {
   const j = (D.jobs || []).find(x => x.id === jobId);
   if (!j) return showToast('Job not found', 'bad');
   const name = (j.cust_name || 'there').split(' ')[0];
-  const link = _wsTrackLink(j.plate || '');
+  const link = _wsTrackLink(j.plate || '', '', j.booking_id);
   const lang = _custLang(j.cust_name, (D.bookings || []).find(x => x.id === j.booking_id)?.lang);
   const msg = _L(lang, 'wa.pickupSet', { name, plate: j.plate || _L(lang, 'wa.yourVehicle'), date: j.pickup_date || '', time: j.pickup_time || '', ws: _wsName() })
     + (link ? `\n${_L(lang, 'wa.track')} ${link}` : '');
@@ -15980,6 +16000,11 @@ async function renderSettings(force = false) {
           <button class="mini-btn danger" onclick="wipeCollection('inventory')">Wipe inventory</button>
           <button class="mini-btn danger" onclick="wipeCollection('customers')">Wipe customers</button>
         </div>
+        <div style="margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,107,107,.25)">
+          <div style="font-weight:600;color:var(--red);margin-bottom:4px">Delete my account</div>
+          <div style="color:var(--faint);font-size:13px;margin-bottom:10px">${isStaffSession ? 'Permanently deletes your own login. The workshop\'s data is not touched.' : 'Permanently deletes your login AND all of this workshop\'s data — jobs, customers, invoices, photos, staff logins and public pages. Cannot be undone.'}</div>
+          <button class="mini-btn danger" onclick="deleteMyAccount()">Delete my account…</button>
+        </div>
       </div>
     </div>`;
   // Render the branch list (no-op when the Branches card isn't on screen)
@@ -16793,6 +16818,39 @@ window.brOpenMigration = function() {
       }
     }
   });
+};
+
+// ── Delete my account (required by Google Play / App Store for apps with sign-up). Server does the deleting (api/delete-account) and
+// only accepts a sign-in made in the last 5 minutes, so we re-ask for the password here first.
+window.deleteMyAccount = function () {
+  const u = fbAuth.currentUser; if (!u) return;
+  const pwUser = (u.providerData || []).some(p => p.providerId === 'password');
+  const staff = !!isStaffSession;
+  openModal({ title: 'Delete my account', saveLabel: 'Delete forever', wide: false,
+    body: `<div style="font-size:13.5px;line-height:1.55">
+      <p style="margin:0 0 10px;color:var(--red);font-weight:600">${staff ? 'This permanently deletes your login.' : 'This permanently deletes your login and ALL of this workshop\'s data.'}</p>
+      ${staff ? '<p style="margin:0 0 10px">The workshop and its records stay as they are.</p>' : '<ul style="margin:0 0 10px;padding-left:18px"><li>Jobs, bookings, customers, invoices, inventory, photos and settings</li><li>All staff logins for this workshop</li><li>Your public booking, status and help pages</li></ul><p style="margin:0 0 10px"><b>A paid plan is not cancelled by this.</b> Cancel it first (Settings → Plan → Cancel subscription) or you may keep being billed. Purchase records are kept for accounting. TorquePlus customer points belong to customers and stay.</p><p style="margin:0 0 10px">Download your data first if you need it — it cannot be recovered.</p>'}
+      ${pwUser ? '<label style="display:block;margin:10px 0 4px;color:var(--faint);font-size:12px">Your password</label><input id="da-pw" type="password" autocomplete="current-password" style="width:100%">' : '<p style="margin:0 0 10px;color:var(--faint)">You\'ll be asked to sign in with Google again.</p>'}
+      <label style="display:block;margin:10px 0 4px;color:var(--faint);font-size:12px">Type DELETE to confirm</label>
+      <input id="da-conf" type="text" autocomplete="off" autocapitalize="characters" style="width:100%">
+      <div class="f-err" style="color:var(--red);margin-top:8px;font-size:12.5px"></div></div>`,
+    onSave: async () => {
+      const conf = (document.getElementById('da-conf').value || '').trim();
+      if (conf !== 'DELETE') throw new Error('Type DELETE (capital letters) to confirm.');
+      try {
+        if (pwUser) {
+          const pw = (document.getElementById('da-pw') || {}).value || ''; if (!pw) throw new Error('Enter your password.');
+          await u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email, pw));
+        } else { await u.reauthenticateWithPopup(new firebase.auth.GoogleAuthProvider()); }
+      } catch (e) { throw new Error(/password|credential/i.test(e.code || e.message || '') ? 'That password is not right.' : (e.message || 'Could not confirm it is you.')); }
+      const token = await u.getIdToken(true);
+      const r = await fetch(EMAIL_RELAY_URL.replace('/api/send', '/api/delete-account'), { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ confirm: 'DELETE' }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j.error || 'Could not delete the account. Try again.');
+      try { localStorage.clear(); } catch (_) {}
+      try { await fbAuth.signOut(); } catch (_) {}
+      document.body.innerHTML = '<div style="font-family:system-ui;max-width:420px;margin:18vh auto;text-align:center;padding:20px"><h2>Your account has been deleted</h2><p style="color:#666">Thank you for using Garage Pro.</p><p><a href="https://garagepro.me">Back to garagepro.me</a></p></div>';
+    } });
 };
 
 window.wipeCollection = async function(coll) {
@@ -19118,7 +19176,7 @@ function _buildEmailData(opts) {
                        try {
                          const _plate = b?.plate || j?.plate || inv?.vehicle?.plate || '';
                          const _bk    = b?.booking_no || b?.booking_ref || j?.booking_no || inv?.booking_no || '';
-                         return _wsTrackLink(_plate, _bk) || '';
+                         return _wsTrackLink(_plate, _bk, b?.id || j?.booking_id || '') || '';
                        } catch(_) { return ''; }
                      })(),
     // Explicit override wins (the manual "send selected estimates" flow mints
@@ -24362,6 +24420,9 @@ async function renderWorkload(force = false) {
   const val = id => (g(id) ? g(id).value : '');
   const plateNorm = p => { try { return _plateNorm(p); } catch (_) { return String(p || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase(); } };
   const pubRef = pn => fbDb.collection('users').doc(wsUid()).collection('public_status').doc(pn);
+  // write to the car's current-visit record AND that job's own record (the customer's link reads the job record)
+  const newestBookingId = pn => { try { const x = (D.bookings || []).filter(k => plateNorm(k.plate) === pn && k.status !== 'Cancelled').sort((p, q) => String(q.created_at || '').localeCompare(String(p.created_at || '')))[0]; return x ? x.id : ''; } catch (_) { return ''; } };
+  const pubBoth = async (pn, data, bookingId) => { const bid = bookingId || newestBookingId(pn); const jobs = []; if (bid) jobs.push(pubRef('b_' + bid).set(data, { merge: true })); await Promise.all([pubRef(pn).set(data, { merge: true })].concat(jobs)); };
   const SVG = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 
   // ───────── tab plumbing (same approach as Breakdown / Parts Exchange) ─────────
@@ -24422,7 +24483,7 @@ async function renderWorkload(force = false) {
     if (j.booking_id) { try { await publishTracking(j.booking_id); } catch (_) {} }
     const vis = items.filter(x => !x.hidden).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 30)
       .map(x => ({ id: x.id, type: x.type, url: x.url, thumb: x.thumb || '', caption: x.caption || '', flag: !!x.flag, at: x.at, by: x.by || '' }));
-    await pubRef(pn).set({ feed: vis, feed_job: j.id, feed_updated: nowStr() }, { merge: true });
+    await pubBoth(pn, { feed: vis, feed_job: j.id, feed_updated: nowStr() }, j.booking_id);
   }
   window.gpFeedOpen = async function (jobId) {
     const j = (D.jobs || []).find(x => x.id === jobId); if (!j) return showToast('Save the job card first', 'bad');
@@ -24643,7 +24704,7 @@ async function renderWorkload(force = false) {
       } });
   };
   async function publishLoan(l, c, cleared) {
-    try { const pn = plateNorm(l.customer_plate); if (!pn) return; await pubRef(pn).set({ loaner: cleared ? null : { car: c.model || '', plate: c.plate || '', due: l.due_at, since: (l.out_at || '').slice(0, 10) } }, { merge: true }); } catch (e) { console.warn('[loaner publish]', e); }
+    try { const pn = plateNorm(l.customer_plate); if (!pn) return; await pubBoth(pn, { loaner: cleared ? null : { car: c.model || '', plate: c.plate || '', due: l.due_at, since: (l.out_at || '').slice(0, 10) } }); } catch (e) { console.warn('[loaner publish]', e); }
   }
   window.lnWhatsapp = function (id) {
     const l = D.loaner_loans.find(x => x.id === id), c = l && carOf(l.car_id); if (!l) return;
@@ -24762,7 +24823,7 @@ async function renderWorkload(force = false) {
   async function publishPlan(p) {
     try {
       const pn = plateNorm(p.plate); if (!pn) return; const n = planNext(p), act = p.status === 'active' && n;
-      await pubRef(pn).set({ payplan: act ? { invoice: p.invoice_no || '', total_parts: p.schedule.length, paid_parts: p.schedule.filter(s => s.paid_at).length, next_due: n.due, next_amount: n.amount, remaining: Math.round(p.schedule.filter(s => !s.paid_at).reduce((a, s) => a + s.amount, 0) * 100) / 100, currency: p.currency || cur() } : null }, { merge: true });
+      await pubBoth(pn, { payplan: act ? { invoice: p.invoice_no || '', total_parts: p.schedule.length, paid_parts: p.schedule.filter(s => s.paid_at).length, next_due: n.due, next_amount: n.amount, remaining: Math.round(p.schedule.filter(s => !s.paid_at).reduce((a, s) => a + s.amount, 0) * 100) / 100, currency: p.currency || cur() } : null });
     } catch (e) { console.warn('[plan publish]', e); }
   }
   // Financing partner: send the customer the partner's checkout link; when the partner has paid the workshop, mark the invoice paid.
@@ -25288,7 +25349,7 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
   // Send (or copy) the customer's pickup-time link: their Track page for this car, where the "Choose a pickup time" card is.
   window.pkSendLink = async function (jobId, how, btn) {
     const j = (D.jobs || []).find(x => x.id === jobId); if (!j) return showToast('Job not found', 'bad');
-    const link = _wsTrackLink(j.plate || '', (D.bookings || []).find(x => x.id === j.booking_id)?.booking_no || '');
+    const link = _wsTrackLink(j.plate || '', (D.bookings || []).find(x => x.id === j.booking_id)?.booking_no || '', j.booking_id);
     if (!link) return showToast('Set your workshop name in Settings first — the link is built from it', 'bad');
     if (how === 'copy') { try { await navigator.clipboard.writeText(link); showToast('Link copied', 'good'); } catch (_) { window.prompt('Copy this link', link); } return; }
     if (how === 'wa') {
@@ -25663,7 +25724,7 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
   const LABEL = { work_started: 'work started', qc_started: 'repair done', work_complete: 'work complete', customer_approved: 'approval received' };
   function textFor(eventId, j) {
     const b = (D.bookings || []).find(x => x.id === j.booking_id) || {}, lang = _custLang(j.cust_name, b.lang);
-    const link = _wsTrackLink(j.plate || '', b.booking_no || '');
+    const link = _wsTrackLink(j.plate || '', b.booking_no || '', b.id);
     return GP.t(AUTO[eventId], lang, { name: (j.cust_name || b.cust_name || 'there').split(' ')[0], plate: j.plate || GP.t('wa.yourVehicle', lang), ws: _wsName() }) + (link ? `\n${GP.t('wa.track', lang)} ${link}` : '');
   }
   const _scn = window.sendCustomerNotification;
@@ -27131,7 +27192,7 @@ ${round > 0.004 ? ent(ac.round_ledger, round, false) : round < -0.004 ? ent(ac.r
     let log = []; try { const d = await wsCol('job_log').doc(j.id).get(); log = d.exists ? (d.data().entries || []) : []; } catch (e) { console.warn('[job log read]', e && e.code); }
     log.forEach(l => add(l.at, 'Status: ' + l.status, l.by, 'status'));
     if (!log.length) {                                           // older job: fall back to the public tracking page's history for this plate
-      try { const pn = _plateNorm(j.plate), d = await wsCol('public_status').doc(pn).get(); const from = tms(j.created_at) - 3600000;
+      try { let d = j.booking_id ? await wsCol('public_status').doc('b_' + j.booking_id).get() : null; if (!d || !d.exists) d = await wsCol('public_status').doc(_plateNorm(j.plate)).get(); const from = tms(j.created_at) - 3600000;
         (d.exists ? (d.data().history || []) : []).forEach(h => { if (tms(h.at) >= from) add(h.at, 'Status: ' + h.status, '', 'status'); }); } catch (_) {}
     }
     add(j.estimate_sent_at, 'Estimate sent to the customer', j.estimate_sent_by, 'est');
@@ -29760,7 +29821,7 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
     const j = jobOf(id); if (!j) return null;
     const b = (D.bookings || []).find(x => x.id === j.booking_id) || {};
     const cust = (D.customers || []).find(c => (c.name || '').toLowerCase() === (j.cust_name || b.cust_name || '').toLowerCase()) || {};
-    return { j, b, link: _wsTrackLink(j.plate || '', b.booking_no || ''), phone: _bookingPhone(j.booking_id) || j.cust_phone || b.cust_phone || cust.phone || '',
+    return { j, b, link: _wsTrackLink(j.plate || '', b.booking_no || '', b.id), phone: _bookingPhone(j.booking_id) || j.cust_phone || b.cust_phone || cust.phone || '',
       email: b.cust_email || cust.email || '', first: (j.cust_name || b.cust_name || 'there').split(' ')[0], lang: (typeof _custLang === 'function' ? _custLang(j.cust_name, b.lang) : 'en') };
   }
   function drawTrk(id) {
@@ -30071,7 +30132,7 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
       <b>Customers with points</b> <span style="color:var(--faint);font-size:12.5px">(${list.length})</span>
       <div style="margin:8px 0"><input id="tp-q" type="search" placeholder="Search a name or number" value="${esc(T.q)}" oninput="tpSearch(this.value)" style="max-width:300px"></div>
       <div id="tp-list">${rowsHtml(rows)}</div>
-      <div style="font-size:12px;color:var(--faint);margin-top:10px;max-width:640px">Points are credited when an invoice is marked paid from the invoice list, checkout or the invoice form. Payments recorded through a fleet statement are not credited. If an invoice is later cancelled or un-paid, adjust the customer's points by hand.</div>`);
+      <div style="font-size:12px;color:var(--faint);margin-top:10px;max-width:640px">Points are credited when an invoice is marked paid from the invoice list, checkout or the invoice form. Payments recorded through a fleet statement are not credited. Points can't be edited by hand.</div>`);
     const q = g('tp-q'); if (q && T.q) { q.focus(); q.setSelectionRange(T.q.length, T.q.length); }
   }
   function rowsHtml(rows) {
@@ -30079,7 +30140,7 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
     return `<table style="width:100%;font-size:13.5px;border-collapse:collapse"><thead><tr style="text-align:left;color:var(--faint);font-size:11.5px;text-transform:uppercase"><th style="padding:6px 4px">Customer</th><th>Tier</th><th style="text-align:right">Points</th><th style="text-align:right">Lifetime</th><th></th></tr></thead><tbody>${rows.map(r => `<tr style="border-top:1px solid var(--brd)">
       <td style="padding:8px 4px"><b>${esc(r.name || '—')}</b><div style="font-size:12px;color:var(--faint)">${esc(r.phone || r.id)}${r.email ? ' · ' + esc(r.email) : ''}${r.tp_username ? ' · <b style="font-family:monospace">' + esc(String(r.tp_username).toUpperCase()) + '</b>' : ''}</div></td><td>${esc(tierFor(r.lifetime).name)}</td>
       <td style="text-align:right;font-weight:700">${r.points.toLocaleString('en-IN')}</td><td style="text-align:right">${r.lifetime.toLocaleString('en-IN')}</td>
-      <td style="text-align:right;white-space:nowrap"><button class="mini-btn" onclick="tpHistory('${esc(r.id)}')">History</button> <button class="mini-btn" onclick="tpAdjust('${esc(r.id)}')">Adjust</button></td></tr>`).join('')}</tbody></table>`;
+      <td style="text-align:right;white-space:nowrap"><button class="mini-btn" onclick="tpHistory('${esc(r.id)}')">History</button></td></tr>`).join('')}</tbody></table>`;
   }
   window.tpSearch = v => { T.q = v; const rows = (T.items || []).slice().sort((p, q) => q.points - p.points).filter(r => !v || (r.name + ' ' + r.phone).toLowerCase().includes(v.toLowerCase())).slice(0, 60); const el = g('tp-list'); if (el) el.innerHTML = rowsHtml(rows); };
   window.tpRefresh = async function () { await load(true); drawCard(); showToast(T.app ? `Status: ${T.app.status}` : 'No application found yet', 'good'); };
@@ -30090,18 +30151,6 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
     try { await wsSaveSettings(); } catch (e) { s.loyalty = prev; return showToast('Save failed: ' + (e.message || e), 'bad'); }
     audit('loyalty-settings', s.loyalty.enabled ? 'on' : 'off');
     showToast(s.loyalty.enabled ? 'TorquePlus is on' : 'Saved — TorquePlus is off', 'good'); drawCard();
-  };
-  window.tpAdjust = async function (id) {
-    const r = cust(id); if (!r) return;
-    if (!(typeof isOwnerRole === 'function' && (isOwnerRole() || currentRole() === 'manager'))) return customAlert('Only an owner or manager can adjust points.', { title: 'TorquePlus' });
-    const d = await customPrompt(`Add or remove points for ${r.name || r.phone} (now ${r.points}). Use a minus sign to remove, e.g. -50.`, { title: 'Adjust points', placeholder: '+100 or -50', required: true });
-    if (d === null || d === undefined) return; const n = Math.trunc(Number(String(d).replace(/\s/g, '')));
-    if (!n || !isFinite(n)) return showToast('Enter a number such as 100 or -50', 'bad');
-    if (r.points + n < 0) return showToast(`They only have ${r.points} points`, 'bad');
-    const why = await customPrompt('Reason (shown to the customer in their history):', { title: 'Reason', initial: 'Adjustment', required: true }); if (why === null || why === undefined) return;
-    r.points += n; if (n > 0) r.lifetime += n; addHist(r, n, why || 'Adjustment');
-    audit('loyalty-adjust', `${r.phone} · ${n > 0 ? '+' : ''}${n} · ${why}`);
-    await persist(r, false); drawCard(); showToast('Points updated', 'good');
   };
   window.tpHistory = function (id) {
     const r = cust(id); if (!r) return;
@@ -30137,33 +30186,58 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
     peopleSeen[ph] = Object.assign({}, people || {}, pp);
     return u;
   }
-  window.tpUserField = function (pfx) {
-    if (!active()) return '';
-    return `<div class="f-grp" style="margin-bottom:10px"><label>TorquePlus username <span style="color:var(--faint);font-weight:400">(optional — fills in the customer and their car)</span></label><div style="display:flex;gap:8px"><input id="${pfx}-tpu" type="text" placeholder="TP-XXXXXX" autocomplete="off" style="text-transform:uppercase;max-width:220px" onkeydown="if(event.key==='Enter'){event.preventDefault();tpFindUser('${pfx}')}"><button type="button" class="mini-btn" onclick="tpFindUser('${pfx}')">Find</button></div></div>`;
+  // The "Find returning customer" block at the very top of the appointment / walk-in / quick-booking forms: mobile number + TorquePlus ID.
+  window.tpLookupBlock = function (pfx) {
+    return `<div style="background:rgba(var(--tint-rgb),.06);border:1px solid rgba(var(--tint-rgb),.28);border-radius:12px;padding:12px 14px;margin-bottom:14px"><div style="font-weight:700;font-size:12.5px;margin-bottom:8px">Find a returning customer</div><div class="f-row"><div class="f-grp"><label>Mobile number</label><input id="${pfx}-lk-phone" type="tel" placeholder="+91 …" autocomplete="off" oninput="tpLkSync('${pfx}')" onkeydown="if(event.key==='Enter'){event.preventDefault();tpLookup('${pfx}')}"></div><div class="f-grp"><label>TorquePlus ID</label><input id="${pfx}-tpu" type="text" placeholder="TP-XXXXXX" autocomplete="off" style="text-transform:uppercase" onkeydown="if(event.key==='Enter'){event.preventDefault();tpLookup('${pfx}')}"></div></div><button type="button" class="mini-btn" onclick="tpLookup('${pfx}')">Find customer</button> <span style="font-size:12px;color:var(--faint);margin-left:6px">Fills in the customer and asks which car if they have several.</span></div>`;
   };
+  const LOWER = { bf: ['bf-phone', 'bf-cp-phone'], qb: ['qb-phone'] };
+  window.tpLkSync = function (pfx) { const t = g(pfx + '-lk-phone'); if (!t) return; (LOWER[pfx] || []).forEach(id => { const el = g(id); if (el) el.value = t.value; }); };
+  // typing the phone further down the form keeps the top box in step
+  document.addEventListener('input', ev => { const el = ev.target; if (!el || !el.id) return; Object.keys(LOWER).forEach(pfx => { if (LOWER[pfx].includes(el.id)) { const t = g(pfx + '-lk-phone'); if (t && t.value !== el.value) t.value = el.value; } }); }, true);
   function pickVehicle(name, vehicles, done) {
     _openSubModal({ title: `${name || 'Customer'} — which car?`,
       bodyHtml: `<div style="color:var(--dim);font-size:13.5px;margin-bottom:12px">This customer has <b>${vehicles.length} cars</b> on TorquePlus. Pick the one for this visit:</div><div style="display:grid;gap:8px">${vehicles.map((v, i) => `<button type="button" class="snav" data-tpveh="${i}" style="background:var(--bg2);border:1px solid var(--brd2);padding:14px;border-radius:10px;text-align:left;cursor:pointer;font-family:var(--fb);width:100%"><div style="display:flex;align-items:center;gap:12px"><span class="plate" style="flex:none">${esc(v.plate || '—')}</span><div style="font-weight:700;color:var(--txt);font-size:14px">${esc([v.make, v.model].filter(Boolean).join(' ') || 'Vehicle')}${v.year ? ' · ' + esc(v.year) : ''}${v.color ? ' · ' + esc(v.color) : ''}</div></div></button>`).join('')}<button type="button" class="snav" data-tpveh="-1" style="background:transparent;border:1px dashed var(--brd2);padding:11px;border-radius:10px;cursor:pointer;font-family:var(--fb);color:var(--faint);font-size:13px">Skip — it's a different car</button></div>`,
       footHtml: `<div style="flex:1"></div><button class="fbtn fbtn-cancel" onclick="closeSubModal()">Cancel</button>` });
     document.querySelectorAll('#gpSubModalBody [data-tpveh]').forEach(b => { b.onclick = () => { const i = Number(b.dataset.tpveh); closeSubModal(); if (i >= 0) done(vehicles[i]); }; });
   }
+  // apply a customer (from this workshop's own list OR from TorquePlus) to the appointment / quick-booking form, then ask which car if several
+  function applyWho(pfx, who, ph, overwrite) {
+    const setv = (id, v) => { const el = g(id); if (el && v && (overwrite || !el.value)) { el.value = v; try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {} } };
+    if (pfx === 'bf') { setv('bf-cust', who.name); setv('bf-phone', ph); setv('bf-email', who.email); setv('bf-cp-name', who.name); setv('bf-cp-phone', ph); setv('bf-cp-email', who.email); }
+    else { setv('qb-name', who.name); setv('qb-phone', ph); }
+    const vehs = Array.isArray(who.vehicles) ? who.vehicles.filter(v => v && v.plate) : [];
+    const applyVeh = v => { if (pfx === 'bf') { if (typeof _applyVehicleToBookingForm === 'function') _applyVehicleToBookingForm(Object.assign({}, v)); } else { const el = g('qb-plate'); if (el) { el.value = String(v.plate || '').toUpperCase(); try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {} } } };
+    if (vehs.length === 1) applyVeh(vehs[0]); else if (vehs.length > 1) pickVehicle(who.name, vehs, applyVeh);
+    else showToast('No saved car for this customer — type the plate', 'warn');
+  }
   window.tpFindUser = async function (pfx) {
     const inp = g(pfx + '-tpu'); if (!inp) return;
-    const u = normU(inp.value); if (!u) return showToast('A TorquePlus username looks like TP-K7M2XQ', 'bad');
+    const u = normU(inp.value); if (!u) return showToast('A TorquePlus ID looks like TP-K7M2XQ', 'bad');
     try {
       await load(); if (!active()) return showToast('TorquePlus is not switched on for this workshop', 'bad');
       const ud = await fbDb.collection('loyalty_usernames').doc(u).get();
-      if (!ud.exists) return showToast('No customer has that username', 'bad');
-      const ph = ud.data().phone, pd = await fbDb.collection('loyalty_people').doc(ph).get();
-      const who = pd.exists ? pd.data() : {}, vehs = Array.isArray(who.vehicles) ? who.vehicles : [];
-      const setv = (id, v) => { const el = g(id); if (el && v) { el.value = v; try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (_) {} } };
-      const f = pfx === 'bf' ? ['bf-cust', 'bf-phone', 'bf-email'] : ['qb-name', 'qb-phone', null];
-      setv(f[0], who.name); setv(f[1], ph); if (f[2]) setv(f[2], who.email);
-      const applyVeh = v => { if (pfx === 'bf') { if (typeof _applyVehicleToBookingForm === 'function') _applyVehicleToBookingForm(Object.assign({}, v)); } else setv('qb-plate', String(v.plate || '').toUpperCase()); };
+      if (!ud.exists) return showToast('No customer has that TorquePlus ID', 'bad');
+      const ph = ud.data().phone, pd = await fbDb.collection('loyalty_people').doc(ph).get(), who = pd.exists ? pd.data() : {};
+      const t = g(pfx + '-lk-phone'); if (t) { t.value = ph; tpLkSync(pfx); }
       showToast(`Filled in ${who.name || 'the customer'} — confirm the details with them`, 'good');
-      if (vehs.length === 1) applyVeh(vehs[0]); else if (vehs.length > 1) pickVehicle(who.name, vehs, applyVeh);
-      else showToast('No cars saved on this username yet — type the plate', 'warn');
+      applyWho(pfx, who, ph, true);
     } catch (e) { showToast(e.code === 'permission-denied' ? 'Not allowed to look that up — ask the owner to check the TorquePlus rules are published' : 'Could not look that up: ' + (e.message || e), 'bad'); }
+  };
+  // by mobile number: this workshop's own customers first, then TorquePlus
+  window.tpLookup = async function (pfx, quiet) {
+    const u = g(pfx + '-tpu'); if (u && u.value.trim()) return tpFindUser(pfx);
+    const t = g(pfx + '-lk-phone'), lower = g((LOWER[pfx] || [])[0]);
+    const ph = p10((t && t.value) || (lower && lower.value) || ''); if (t && !t.value && lower) t.value = lower.value;
+    if (ph.length < 10) return quiet ? null : showToast('Enter the 10-digit mobile number first', 'bad');
+    tpLkSync(pfx);
+    const c = (D.customers || []).find(x => p10(x.phone) === ph || p10(x.phone2) === ph);
+    if (c) { showToast(`Found ${c.name || 'the customer'} — confirm the details with them`, 'good'); return applyWho(pfx, c, c.phone || ph, false); }
+    try {
+      await load(); if (!active()) return quiet ? null : showToast('No customer with that number here' + (approved() ? '' : ''), 'warn');
+      const d = await fbDb.collection('loyalty_people').doc(ph).get();
+      if (!d.exists) return quiet ? null : showToast('No customer with that number yet — fill in the details', 'warn');
+      showToast('Found on TorquePlus — confirm the details with the customer', 'good'); applyWho(pfx, d.data(), ph, false);
+    } catch (e) { if (!quiet) showToast(e.code === 'permission-denied' ? 'Not allowed to look that up — publish the TorquePlus rules' : 'Could not look that up', 'bad'); }
   };
   // keep the shared record and username up to date whenever a customer or booking is saved
   ['saveCustomer', 'saveBooking', 'saveQuickBooking'].forEach(fn => {
@@ -30227,7 +30301,7 @@ function _invIsFinal(jobId) { const i = (D.invoices || []).find(x => x.job_id ==
       if (did) showToast('Filled from TorquePlus — check the details with the customer', 'good');
     } catch (e) { console.warn('[torqueplus] fill', e); }
   }
-  document.addEventListener('focusout', ev => { const el = ev.target; if (!el || !el.id) return; const row = PEOPLE.find(x => x[0] === el.id); if (row) fillFromPhone(el, row[1], row[2]); }, true);
+  document.addEventListener('focusout', ev => { const el = ev.target; if (!el || !el.id) return; const m = /^(bf|qb)-lk-phone$/.exec(el.id); if (m) { if (p10(el.value).length === 10) window.tpLookup(m[1], true); return; } const row = PEOPLE.find(x => x[0] === el.id); if (row && (el.id === 'bf-phone' || el.id === 'qb-phone')) { window.tpLookup(el.id.slice(0, 2), true); return; } if (row) fillFromPhone(el, row[1], row[2]); }, true);
 
   const _rset = window.renderSettings;
   if (typeof _rset === 'function') window.renderSettings = async function () { const r = await _rset.apply(this, arguments); try { await renderCard(); } catch (e) { console.warn('[torqueplus card]', e); } return r; };
