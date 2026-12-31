@@ -98,6 +98,29 @@ const TOKEN = qs.get('t') || '';
 let db = null, docRef = null, DATA = null, CUR = '₹', TAX = 'GST', AE = false;
 const decisions = {};   // key -> 'approved' | 'rejected'
 
+// LABOUR IS MANDATORY. When the estimate has parts, the customer does not approve or reject labour/service lines at all — they are
+// included with the work: approved as soon as any part is approved, declined only if every part is declined. (An estimate with no
+// parts, i.e. labour only, still lets the customer decide the labour itself.)
+function labourMandatory(){ return (DATA.lines || []).some(l => l.state !== 'dropped'); }
+function _isLabourKey(k){ return k.indexOf('charge:') === 0 && labourMandatory(); }
+function _paintKey(k){
+  const el = document.getElementById('it-' + k); if (!el || el.classList.contains('locked')) return;
+  el.classList.remove('approved','rejected'); if (decisions[k]) el.classList.add(decisions[k]);
+  const t = el.querySelector('.req-tag'); if (t) t.textContent = decisions[k] === 'approved' ? 'Required · included with the approved work' : decisions[k] === 'rejected' ? 'Required · not needed as no parts are approved' : 'Required · included with the work';
+}
+function syncLabour(){
+  if (!labourMandatory()) return;
+  const parts = (DATA.lines || []).map((l, i) => [l, i]).filter(([l]) => l.state !== 'dropped');
+  const anyApproved = parts.some(([l, i]) => l.state === 'approved' || decisions['line:' + i] === 'approved');
+  const allRejected = parts.every(([l, i]) => l.state !== 'approved' && decisions['line:' + i] === 'rejected');
+  (DATA.charges || []).forEach((c, i) => {
+    if (!_isOpenState(c.state)) return;
+    const k = 'charge:' + i;
+    if (anyApproved) decisions[k] = 'approved'; else if (allRejected) decisions[k] = 'rejected'; else delete decisions[k];
+    _paintKey(k);
+  });
+}
+
 function fmt(n){ return CUR + (/^[A-Za-z]+$/.test(CUR) ? ' ' : '') + Number(n||0).toLocaleString(DATA && DATA.country === 'US' || DATA && (DATA.country === 'AE' || DATA.country === 'QA') ? 'en-US' : 'en-IN', AE ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : undefined); }
 function stateMsg(html){ root.innerHTML = `<div class="state">${html}</div>`; }
 
@@ -122,6 +145,8 @@ function boot(){
     // ones still pending; a rejected item stays rejected unless they change it.
     (DATA.lines   || []).forEach((l, i) => { if (l.state === 'rejected') decisions['line:' + i]   = 'rejected'; });
     (DATA.charges || []).forEach((c, i) => { if (c.state === 'rejected') decisions['charge:' + i] = 'rejected'; });
+    if (labourMandatory()) (DATA.charges || []).forEach((c, i) => { delete decisions['charge:' + i]; });   // labour is derived, never chosen
+    syncLabour();
     render();
   }).catch(e => {
     console.error('[approve] load failed:', e && e.code, e);
@@ -169,6 +194,15 @@ function itemHTML(kind, i, name, meta, exclGst, gstAmt, amount, state, avail, me
   // still fully interactive — tapping Approve here is exactly how a customer
   // changes their mind on something they declined earlier.
   const st = decisions[key] || '';
+  if (kind === 'charge' && labourMandatory()){
+    return `<div class="item ${st}" id="it-${esc(key)}">
+    <div class="item-top">
+      <div><div class="item-name">${esc(name)}</div>${gstLine}${availLine}${mediaLine}</div>
+      <div class="amt">${fmt(amount)}</div>
+    </div>
+    <div class="locked-tag req-tag" style="color:var(--dim)">Required · included with the work</div>
+  </div>`;
+  }
   const changedMindNote = state === 'rejected'
     ? `<div class="item-meta" style="color:var(--red);margin-top:4px">You previously declined this — tap Approve if you've changed your mind.</div>`
     : '';
@@ -193,13 +227,13 @@ function _isOpenState(s){ s = s || 'pending'; return s === 'pending' || s === 'r
 function askableCount(){
   let n = 0;
   (DATA.lines||[]).forEach(l => { if (_isOpenState(l.state)) n++; });
-  (DATA.charges||[]).forEach(c => { if (_isOpenState(c.state)) n++; });
+  if (!labourMandatory()) (DATA.charges||[]).forEach(c => { if (_isOpenState(c.state)) n++; });
   return n;
 }
 function lockedApprovedCount(){
   let n = 0;
   (DATA.lines||[]).forEach(l => { if (l.state==='approved') n++; });
-  (DATA.charges||[]).forEach(c => { if (c.state==='approved') n++; });
+  if (!labourMandatory()) (DATA.charges||[]).forEach(c => { if (c.state==='approved') n++; });
   return n;
 }
 // Is there anything left the customer could still change? True while any
@@ -262,7 +296,7 @@ function render(){
   root.innerHTML = `
     ${brandHead()}
     <h1>Hi${DATA.cust_name ? ' ' + esc(DATA.cust_name) : ''}, please review your estimate</h1>
-    <div class="lead">We've inspected your vehicle and prepared the estimate below. Approve the work you'd like us to carry out and reject anything you'd prefer to skip. Your choices are sent straight to our team.</div>
+    <div class="lead">We've inspected your vehicle and prepared the estimate below. Approve the parts you'd like us to fit and reject any you'd prefer to skip. Labour is required for the work and is included automatically. Your choices are sent straight to our team.</div>
     ${((DATA.revision||1) > 1 || lockedApprovedCount() > 0)
       ? `<div class="revnote"><b>Updated estimate.</b> We've revised the item(s) you'd asked us to look at again — please review just those below. Anything marked <b style="color:var(--teal)">✓ Already approved</b> is confirmed and shown only for your reference.</div>`
       : ''}
@@ -278,6 +312,7 @@ function render(){
 
     ${_apprDamageHTML()}
 
+    ${(DATA.checking_fee||0) > 0 ? `<div style="font-size:12.5px;color:var(--dim);margin:0 0 10px">If you decline everything, a checking fee of <b>${fmt(DATA.checking_fee)}</b> applies for the inspection we've already carried out.</div>` : ''}
     <div class="bulk">
       <button class="btn approve" onclick="bulk('approved')">Approve all</button>
       <button class="btn reject" onclick="bulk('rejected')">Reject all</button>
@@ -381,6 +416,7 @@ window.viewQuote = function(){
 };
 
 window.setDec = function(key, val){
+  if (_isLabourKey(key)) return;
   decisions[key] = decisions[key] === val ? undefined : val;
   if (decisions[key] === undefined) delete decisions[key];
   const el = document.getElementById('it-' + key);
@@ -391,6 +427,7 @@ window.setDec = function(key, val){
     if (decisions[key]==='approved') el.querySelector('.btn.approve').classList.add('on');
     if (decisions[key]==='rejected') el.querySelector('.btn.reject').classList.add('on');
   }
+  syncLabour();
   refresh();
 };
 
@@ -401,14 +438,17 @@ window.bulk = function(val){
   (DATA.charges||[]).forEach((c,i) => { if (_isOpenState(c.state)) decisions['charge:'+i] = val; });
   document.querySelectorAll('.item').forEach(el => {
     if (el.classList.contains('locked')) return;
+    if (el.querySelector('.req-tag')) return;   // labour is derived from the parts below
     el.classList.remove('approved','rejected'); el.classList.add(val);
     el.querySelectorAll('.btn').forEach(b => b.classList.remove('on'));
     el.querySelector('.btn.' + (val==='approved'?'approve':'reject')).classList.add('on');
   });
+  syncLabour();
   refresh();
 };
 
-function decidedCount(){ return Object.keys(decisions).length; }
+function decidedCount(){ return Object.keys(decisions).filter(k => !_isLabourKey(k)).length; }
+function _countVal(v){ return Object.keys(decisions).filter(k => !_isLabourKey(k) && decisions[k] === v).length; }
 
 function refresh(){
   const btn = document.getElementById('submitBtn');
@@ -416,18 +456,18 @@ function refresh(){
   if (!btn) return;
   const total = askableCount();
   const all = decidedCount() === total && total > 0;
-  const approving = Object.values(decisions).filter(v=>v==='approved').length > 0;
+  const approving = Object.values(decisions).filter(v=>v==='approved').length > 0;   // includes the derived labour
   const box = document.getElementById('signBox');
   if (box) box.style.display = (all && approving) ? 'block' : 'none';
   const st = document.getElementById('signState'); if (st) st.textContent = signed() ? 'Signed ✓' : 'Not signed yet';
   const agreed = !!(document.getElementById('signAgree') || {}).checked;
   btn.disabled = !all || (approving && !(signed() && agreed));
   if (!all){ hint.textContent = `Choose Approve or Reject for every item (${decidedCount()}/${total} done).`; return; }
-  const app = Object.values(decisions).filter(v=>v==='approved').length;
+  const app = _countVal('approved');
   const rej = total - app;
   const totalApp = app + lockedApprovedCount();   // include items approved in an earlier round
   btn.textContent = totalApp === 0 ? 'Submit — reject all work' : (rej === 0 ? 'Approve all & submit' : `Submit — approve ${app}, reject ${rej}`);
-  hint.textContent = totalApp === 0 ? 'You are rejecting the whole estimate.' : (rej ? 'Only the approved items will be carried out.' : 'All work approved.');
+  hint.textContent = totalApp === 0 ? 'You are rejecting the whole estimate.' + ((DATA.checking_fee||0) > 0 ? ' A checking fee of ' + fmt(DATA.checking_fee) + ' applies.' : '') : (rej ? 'Only the approved items will be carried out.' : 'All work approved.');
   if (approving && !signed()) hint.textContent = 'Please sign in the box to confirm your approval.';
   else if (approving && !agreed) hint.textContent = 'Please tick the box to confirm.';
 }
@@ -437,7 +477,7 @@ window.submit = async function(){
   const approvingNow = Object.values(decisions).includes('approved');
   if (approvingNow && !(signed() && document.getElementById('signAgree').checked)) { refresh(); return; }
   btn.disabled = true; btn.textContent = 'Submitting…';
-  const app = Object.values(decisions).filter(v=>v==='approved').length;
+  const app = _countVal('approved');
   const rej = askableCount() - app;
   const totalApp = app + lockedApprovedCount();
   const status = totalApp === 0 ? 'rejected' : (rej === 0 ? 'approved' : 'partial');
@@ -469,7 +509,7 @@ function renderDone(){
       <h1 style="margin-bottom:8px">${rejectedAll ? 'Estimate declined' : 'Thank you — decision received'}</h1>
       <div class="lead" style="margin:0 auto;max-width:420px">
         ${rejectedAll
-          ? `We've let ${esc(DATA.workshop_name || 'the workshop')} know you'd prefer not to proceed. They'll reassemble your vehicle and be in touch about pickup.`
+          ? `We've let ${esc(DATA.workshop_name || 'the workshop')} know you'd prefer not to proceed. They'll reassemble your vehicle and be in touch about pickup.${(DATA.checking_fee||0) > 0 ? ` A checking fee of ${fmt(DATA.checking_fee)} applies for the inspection already carried out.` : ''}`
           : `${esc(DATA.workshop_name || 'The workshop')} has been notified and will begin the approved work. ${(typeof app==='number' && app>0 && rej>0) ? 'The declined items will be skipped.' : ''}`}
       </div>
       ${(typeof app === 'number') ? `<div style="margin-top:14px">
